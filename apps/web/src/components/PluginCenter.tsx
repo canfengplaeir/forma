@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   CheckCircle2,
   Code2,
+  Download,
   Eye,
   Globe,
   KeyRound,
@@ -347,6 +348,29 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
     setPluginMsg({ ok: true, text: `已导出插件包 ${a.download}` });
   };
 
+  const exportPluginBundle = () => {
+    if (installedActive.length === 0) return;
+    const bundle = {
+      schema: 'forma-plugin-registry/v2',
+      exportedAt: new Date().toISOString(),
+      plugins: installedActive.map(({ createdAt: _c, updatedAt: _u, deletedAt: _d, enabled: _e, ...rest }) => ({
+        manifestVersion: 2,
+        ...rest,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `forma-plugins-bundle-${new Date().toISOString().slice(0, 10)}.forma-plugin.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setPluginMsg({
+      ok: true,
+      text: `已将 ${installedActive.length} 个已安装插件打包导出为合集（可在「导入 / 工坊」一键批量安装）`,
+    });
+  };
+
   const handleInstallRawJson = (rawText: string) => {
     try {
       const packages = parseFormaPluginRegistryJson(rawText);
@@ -428,7 +452,10 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
       settings.pluginSecrets?.[plugin.id],
       true,
     );
-    const res = await runDeclarativePluginTool(plugin, tool, parsedArgs, effectiveSettings);
+    const res = await runDeclarativePluginTool(plugin, tool, parsedArgs, effectiveSettings, {
+      serverUrl: settings.serverSync.serverUrl,
+      authToken: settings.serverSync.authToken,
+    });
     setToolTestResult((prev) => ({
       ...prev,
       [key]: { busy: false, summary: res.summaryForUi, output: res.payloadForModel },
@@ -715,17 +742,29 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
       {subTab === 'installed' && (
         <div className="space-y-4">
           <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] p-5 space-y-3 shadow-xs">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
                 已安装功能插件（{installedActive.length}）
               </h3>
-              <button
-                type="button"
-                onClick={() => setSubTab('marketplace')}
-                className="text-xs font-medium text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
-              >
-                + 浏览官方市场
-              </button>
+              <div className="flex items-center gap-2">
+                {installedActive.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={exportPluginBundle}
+                    className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] dark:border-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <Download className="h-3 w-3" />
+                    打包导出全部插件
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSubTab('marketplace')}
+                  className="text-xs font-medium text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
+                >
+                  + 浏览官方市场
+                </button>
+              </div>
             </div>
 
             {installedActive.length === 0 ? (
@@ -1015,15 +1054,39 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                                               {tool.method || 'GET'} {tool.endpointUrl || '(本地回显)'}
                                             </span>
                                           </div>
-                                          <button
-                                            type="button"
-                                            disabled={testState?.busy}
-                                            onClick={() => void handleRunToolTest(plugin, tIdx)}
-                                            className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-white dark:text-zinc-900 disabled:opacity-40 cursor-pointer"
-                                          >
-                                            <Play className="h-3 w-3" />
-                                            {testState?.busy ? '请求中...' : '实时测试'}
-                                          </button>
+                                          <div className="flex items-center gap-2">
+                                            {tool.endpointUrl && (
+                                              <label
+                                                title="开启后将经由自建 Forma Server /api/plugin/fetch 转发，解决跨域 CORS 限制"
+                                                className="inline-flex items-center gap-1 text-[11px] text-zinc-500 cursor-pointer"
+                                              >
+                                                <input
+                                                  type="checkbox"
+                                                  checked={Boolean(tool.useServerProxy)}
+                                                  onChange={(e) => {
+                                                    const nextTools = (plugin.tools ?? []).map((item, i) =>
+                                                      i === tIdx
+                                                        ? { ...item, useServerProxy: e.target.checked }
+                                                        : item,
+                                                    );
+                                                    const { createdAt: _c, updatedAt: _u, ...rest } = plugin;
+                                                    onUpsertUserPlugin({ ...rest, tools: nextTools });
+                                                  }}
+                                                  className="rounded accent-blue-600"
+                                                />
+                                                <span>服务端代理</span>
+                                              </label>
+                                            )}
+                                            <button
+                                              type="button"
+                                              disabled={testState?.busy}
+                                              onClick={() => void handleRunToolTest(plugin, tIdx)}
+                                              className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-white dark:text-zinc-900 disabled:opacity-40 cursor-pointer"
+                                            >
+                                              <Play className="h-3 w-3" />
+                                              {testState?.busy ? '请求中...' : '实时测试'}
+                                            </button>
+                                          </div>
                                         </div>
                                         <input
                                           type="text"

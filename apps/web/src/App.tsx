@@ -90,6 +90,7 @@ export const App: React.FC = () => {
   const [selectedTag, setSelectedTag] = useState<string>('ALL');
   const [editingConvId, setEditingConvId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [sharedDraft, setSharedDraft] = useState<string | null>(null);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
     prompt: () => Promise<void>;
   } | null>(null);
@@ -138,6 +139,22 @@ export const App: React.FC = () => {
     const tabParam = params.get('tab');
     if (tabParam === 'chat' || tabParam === 'workspace' || tabParam === 'study' || tabParam === 'settings') {
       store.setActiveTab(tabParam);
+    }
+
+    // Android PWA Web Share Target (?share_title=&share_text=&share_url=)
+    const shareTitle = params.get('share_title')?.trim();
+    const shareText = params.get('share_text')?.trim();
+    const shareUrl = params.get('share_url')?.trim();
+    if (shareTitle || shareText || shareUrl) {
+      const parts = [
+        shareTitle ? `标题：${shareTitle}` : '',
+        shareText ? `内容：${shareText}` : '',
+        shareUrl ? `链接：${shareUrl}` : '',
+      ].filter(Boolean);
+      setSharedDraft(`请帮我分析以下分享内容，并按需生成结构化笔记或交互卡片：\n\n${parts.join('\n')}`);
+      store.setActiveTab('chat');
+      store.pushToast('已接收来自分享菜单的内容，可直接发送', 'success');
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
     }
 
     const hash = window.location.hash;
@@ -894,6 +911,8 @@ export const App: React.FC = () => {
                   onOpenStudy={() => store.setActiveTab('study')}
                   onToggleStarMessage={store.toggleStarMessage}
                   onToggleConversationTag={store.toggleConversationTag}
+                  externalDraft={sharedDraft}
+                  onConsumeExternalDraft={() => setSharedDraft(null)}
                 />
               )}
 

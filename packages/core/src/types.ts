@@ -277,6 +277,8 @@ export interface PluginDeclarativeTool {
   responsePath?: string;
   /** Optional allowlist of hostnames (e.g. ["api.dictionaryapi.dev", "wikipedia.org"]) */
   allowedDomains?: string[];
+  /** Route outbound HTTP request through self-hosted Forma Server `/api/plugin/fetch` to bypass browser CORS */
+  useServerProxy?: boolean;
   parametersSchema?: Record<string, unknown>;
 }
 

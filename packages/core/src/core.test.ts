@@ -451,8 +451,8 @@ describe('Forma plugin package (.forma-plugin.json) & official marketplace templ
     expect(res.merged.pluginSettings?.['tpl-wiki']?.values.lang).toBe('en');
   });
 
-  it('ships 8 official Manifest v2 marketplace plugins with valid schema, permissions, and extensions', () => {
-    expect(PLUGIN_MARKETPLACE_TEMPLATES).toHaveLength(8);
+  it('ships 10 official Manifest v2 marketplace plugins with valid schema, permissions, and extensions', () => {
+    expect(PLUGIN_MARKETPLACE_TEMPLATES).toHaveLength(10);
     const seenTypes = new Set<string>();
     for (const tpl of PLUGIN_MARKETPLACE_TEMPLATES) {
       expect(tpl.manifestVersion).toBe(2);
@@ -608,5 +608,28 @@ describe('Studio Themes & Study Analytics (v0.4.0)', () => {
     const merged = mergeWorkspaces(local, remote);
     expect(merged.merged.promptTemplates?.['pt-1']?.title).toBe('论文精读');
     expect(merged.pulledCount).toBe(1);
+  });
+
+  it('ships 10 official Manifest v2 plugins and preserves tool useServerProxy flag (v0.8.0)', () => {
+    expect(PLUGIN_MARKETPLACE_TEMPLATES.length).toBeGreaterThanOrEqual(10);
+    expect(PLUGIN_MARKETPLACE_TEMPLATES.some((p) => p.widgetType === 'cloze')).toBe(true);
+    expect(PLUGIN_MARKETPLACE_TEMPLATES.some((p) => p.widgetType === 'journal')).toBe(true);
+
+    const parsed = parseFormaPluginJson(
+      JSON.stringify({
+        manifestVersion: 2,
+        name: 'Proxied Tool',
+        permissions: ['network:fetch'],
+        tools: [
+          {
+            name: 'proxied_api',
+            description: 'Needs CORS proxy',
+            endpointUrl: 'https://api.example.com/v1',
+            useServerProxy: true,
+          },
+        ],
+      }),
+    );
+    expect(parsed.tools?.[0]?.useServerProxy).toBe(true);
   });
 });

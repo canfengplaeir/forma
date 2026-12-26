@@ -217,11 +217,17 @@ export function buildActiveAgentToolsSpec(
  * - Protocol & optional `allowedDomains` allowlist validation
  * - Optional dot-path JSON extraction (`responsePath`) & payload clipping
  */
+export interface DeclarativeToolProxyOptions {
+  serverUrl?: string;
+  authToken?: string;
+}
+
 export async function runDeclarativePluginTool(
   plugin: UserComponentPlugin,
   tool: PluginDeclarativeTool,
   args: Record<string, unknown>,
   effectiveSettings: Record<string, string | number | boolean>,
+  proxyOpts?: DeclarativeToolProxyOptions,
 ): Promise<ExecutedToolResult> {
   if (!tool.endpointUrl?.trim()) {
     return {
@@ -285,7 +291,28 @@ export async function runDeclarativePluginTool(
         : JSON.stringify(args);
     }
 
-    const res = await fetch(reqUrl, init);
+    const useProxy = Boolean(tool.useServerProxy && proxyOpts?.serverUrl?.trim());
+    let res: Response;
+    if (useProxy) {
+      const proxyBase = proxyOpts!.serverUrl!.trim().replace(/\/+$/, '');
+      const proxyHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (proxyOpts?.authToken?.trim()) {
+        proxyHeaders.Authorization = `Bearer ${proxyOpts.authToken.trim()}`;
+      }
+      res = await fetch(`${proxyBase}/api/plugin/fetch`, {
+        method: 'POST',
+        headers: proxyHeaders,
+        body: JSON.stringify({
+          url: reqUrl,
+          method,
+          headers,
+          body: typeof init.body === 'string' ? init.body : undefined,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } else {
+      res = await fetch(reqUrl, init);
+    }
     const text = await res.text();
     if (!res.ok) {
       return {
@@ -441,7 +468,10 @@ export async function executeFormaAgentTool(
           ctx.settings?.pluginSecrets?.[plugin.id],
           true,
         );
-        return runDeclarativePluginTool(plugin, tool, args, effectiveSettings);
+        return runDeclarativePluginTool(plugin, tool, args, effectiveSettings, {
+          serverUrl: ctx.settings?.serverSync.serverUrl,
+          authToken: ctx.settings?.serverSync.authToken,
+        });
       }
 
       const usedNames = new Set<string>([

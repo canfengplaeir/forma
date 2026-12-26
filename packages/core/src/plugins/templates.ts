@@ -789,4 +789,242 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: NormalizedPluginPackage[] = [
   </script>
 </body></html>`,
   },
+  {
+    id: 'tpl-cloze',
+    manifestVersion: 2,
+    name: '互动完形填空特训（Cloze Drill）',
+    version: '2.0.0',
+    author: 'Forma Official',
+    license: 'MIT',
+    category: 'learning',
+    tags: ['主动回忆', '背诵', 'FSRS'],
+    widgetType: 'cloze',
+    description:
+      '主动回忆挖空特训卡片：支持输入填空即时判分、点击偷看提示，并可将错漏考点一键转存为 FSRS 记忆闪卡。',
+    permissions: ['ui:widget', 'ai:ask', 'workspace:write', 'notifications'],
+    slashCommands: [
+      {
+        cmd: '/cloze',
+        title: '主动回忆挖空特训',
+        desc: '把核心概念或段落挖空成互动填空题，检验真实掌握度',
+        prefix: '请用互动完形填空卡片（iui:cloze）把以下核心知识点做成主动回忆特训：',
+      },
+    ],
+    promptInstruction: `Emit a Cloze Drill JSON inside \`\`\`iui:cloze using \`{{answer}}\` markers inside each sentence:
+{
+  "title": "TCP 拥塞控制挖空特训",
+  "deck": "计算机网络",
+  "items": [
+    { "id": "cl1", "sentence": "慢开始阶段拥塞窗口 cwnd 每经过一个 RTT 会呈 {{指数}} 增长，达到 {{ssthresh}} 后转为拥塞避免。", "hint": "前期翻倍，阈值英文缩写" }
+  ]
+}`,
+    sampleData: {
+      title: '计算机网络主动回忆挖空特训',
+      deck: '计算机网络',
+      items: [
+        {
+          id: 'cl1',
+          sentence: 'TCP 慢开始阶段拥塞窗口 cwnd 每经过一个 RTT 呈 {{指数}} 增长，达到 {{ssthresh}} 后进入拥塞避免。',
+          hint: '前期翻倍；慢开始门限英文缩写',
+        },
+        {
+          id: 'cl2',
+          sentence: 'HTTPS 在 HTTP 与 TCP 之间加入了 {{TLS}} 协议层，通过 {{非对称加密}} 协商对称会话密钥。',
+          hint: '传输层安全协议；公钥/私钥体制',
+        },
+      ],
+    },
+    templateHtml: `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+  body { padding: 14px; font-size: 13.5px; line-height: 1.9; }
+  .item { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 13px 15px; margin-bottom: 10px; }
+  input.blank { display: inline-block; width: 108px; margin: 0 4px; padding: 2px 8px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg); color: var(--fg); font-size: 13px; font-weight: 600; text-align: center; outline: none; transition: border-color .15s; }
+  input.blank:focus { border-color: var(--accent); }
+  input.blank.ok { border-color: #10b981; background: color-mix(in srgb, #10b981 12%, var(--surface)); color: #059669; }
+  input.blank.bad { border-color: #f43f5e; background: color-mix(in srgb, #f43f5e 10%, var(--surface)); }
+  .hint { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+  .bar { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 5px 11px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+  .score { font-family: monospace; font-size: 12px; font-weight: 700; color: var(--accent); }
+</style></head><body>
+  <div id="list"></div>
+  <div class="bar">
+    <div class="score" id="score">填写空白后点击判分</div>
+    <div class="btns">
+      <button id="check" class="primary">判分</button>
+      <button id="reveal">显示答案</button>
+      <button id="to-fc">+ 错题转闪卡</button>
+    </div>
+  </div>
+  <script>
+    const d = window.__FORMA_DATA__ || {};
+    const items = Array.isArray(d.items) ? d.items : [];
+    const saved = (window.__FORMA_STATE__ && window.__FORMA_STATE__.answers) || {};
+    const list = document.getElementById('list');
+    const blanks = [];
+    items.forEach((it, idx) => {
+      const box = document.createElement('div');
+      box.className = 'item';
+      const parts = String(it.sentence || '').split(/(\\{\\{[^}]+\\}\\})/g);
+      const line = document.createElement('div');
+      parts.forEach((part, pIdx) => {
+        const m = part.match(/^\\{\\{(.+)\\}\\}$/);
+        if (!m) { line.appendChild(document.createTextNode(part)); return; }
+        const answer = m[1].trim();
+        const key = idx + '_' + pIdx;
+        const inp = document.createElement('input');
+        inp.className = 'blank';
+        inp.placeholder = '填空';
+        inp.value = saved[key] || '';
+        inp.oninput = () => {
+          saved[key] = inp.value;
+          window.forma && window.forma.saveState({ answers: saved });
+        };
+        blanks.push({ inp, answer, sentence: it.sentence, hint: it.hint });
+        line.appendChild(inp);
+      });
+      box.appendChild(line);
+      if (it.hint) {
+        const h = document.createElement('div');
+        h.className = 'hint';
+        h.textContent = '💡 提示：' + it.hint;
+        box.appendChild(h);
+      }
+      list.appendChild(box);
+    });
+    function grade() {
+      let ok = 0;
+      blanks.forEach((b) => {
+        const match = b.inp.value.trim().toLowerCase() === b.answer.toLowerCase();
+        b.inp.classList.remove('ok', 'bad');
+        b.inp.classList.add(match ? 'ok' : 'bad');
+        if (match) ok++;
+      });
+      document.getElementById('score').textContent = '正确 ' + ok + ' / ' + blanks.length;
+    }
+    document.getElementById('check').onclick = grade;
+    document.getElementById('reveal').onclick = () => {
+      blanks.forEach((b) => { b.inp.value = b.answer; b.inp.classList.remove('bad'); b.inp.classList.add('ok'); });
+      document.getElementById('score').textContent = '已展示全部参考答案';
+    };
+    document.getElementById('to-fc').onclick = async (ev) => {
+      if (!window.forma?.addFlashcards) return;
+      const missed = blanks.filter((b) => b.inp.value.trim().toLowerCase() !== b.answer.toLowerCase());
+      const targets = missed.length ? missed : blanks;
+      const cards = targets.map((b) => ({
+        front: String(b.sentence).replace(/\\{\\{[^}]+\\}\\}/g, ' ______ '),
+        back: b.answer,
+        hint: b.hint || undefined
+      }));
+      const res = await window.forma.addFlashcards(d.deck || d.title || '完形填空卡组', cards);
+      if (res?.ok) ev.target.textContent = '✓ 已入库 ' + cards.length + ' 张';
+    };
+  </script>
+</body></html>`,
+  },
+  {
+    id: 'tpl-journal',
+    manifestVersion: 2,
+    name: '每日复盘与情绪手账（Daily Journal）',
+    version: '2.0.0',
+    author: 'Forma Official',
+    license: 'MIT',
+    category: 'assistant',
+    tags: ['复盘', '习惯', '长期记忆'],
+    widgetType: 'journal',
+    description:
+      '静谧高雅的每日复盘与情绪手账卡片：记录今日状态、三件收获与明日首要目标，支持跨端持久化并一键沉淀至长期记忆或让 AI 点评。',
+    permissions: ['ui:widget', 'ai:ask', 'workspace:write', 'notifications'],
+    slashCommands: [
+      {
+        cmd: '/journal',
+        title: '每日复盘手账卡',
+        desc: '打开交互式每日复盘与情绪记录卡片，支持写入长期记忆',
+        prefix: '请为我生成一张今日复盘与情绪手账卡（iui:journal），并给出 2 个温柔的反思引导问题：',
+      },
+    ],
+    paletteCommands: [
+      {
+        id: 'journal-today',
+        label: '开启今日复盘手账卡',
+        hint: '/journal',
+        prompt: '请帮我生成一张今日复盘手账卡（iui:journal），主题围绕高效学习与身心平衡。',
+      },
+    ],
+    promptInstruction: `Emit a Daily Journal JSON inside \`\`\`iui:journal:
+{
+  "title": "今日复盘手账",
+  "date": "2026-12-27",
+  "prompts": ["今天最有成就感的一件小事是什么？", "明天最值得优先推进的 1 件事？"]
+}`,
+    sampleData: {
+      title: '每日复盘与情绪手账',
+      date: '今日复盘',
+      prompts: ['今天最让你有掌控感的一刻是什么？', '如果明天只完成一件核心任务，你会选哪件？'],
+    },
+    templateHtml: `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+  body { padding: 14px; font-size: 13px; }
+  .moods { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .mood { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 99px; padding: 5px 12px; font-size: 12px; cursor: pointer; transition: all .15s; }
+  .mood.active { background: var(--accent); color: #fff; border-color: transparent; }
+  .field { margin-bottom: 10px; }
+  label { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  textarea { width: 100%; min-height: 58px; resize: vertical; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); padding: 9px 11px; font-family: inherit; font-size: 13px; line-height: 1.55; outline: none; }
+  textarea:focus { border-color: var(--accent); }
+  .bar { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  button.act { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 6px 12px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  button.act.primary { background: var(--accent); color: #fff; border-color: transparent; }
+</style></head><body>
+  <div class="moods" id="moods"></div>
+  <div id="fields"></div>
+  <div class="bar">
+    <button class="act" id="mem">🧠 写入长期记忆</button>
+    <button class="act primary" id="coach">✨ 请 AI 点评复盘</button>
+  </div>
+  <script>
+    const d = window.__FORMA_DATA__ || {};
+    const state = Object.assign({ mood: '充实', notes: {} }, window.__FORMA_STATE__ || {});
+    const MOODS = ['🚀 状态极佳', '🌿 充实平静', '🤔 略有思绪', '😮‍💨 需要休整'];
+    const prompts = Array.isArray(d.prompts) && d.prompts.length ? d.prompts : ['今日最大收获', '明日首要目标'];
+    const moodBox = document.getElementById('moods');
+    function save() { window.forma && window.forma.saveState(state); }
+    function renderMoods() {
+      moodBox.innerHTML = '';
+      MOODS.forEach((m) => {
+        const b = document.createElement('button');
+        b.className = 'mood' + (state.mood === m ? ' active' : '');
+        b.textContent = m;
+        b.onclick = () => { state.mood = m; save(); renderMoods(); };
+        moodBox.appendChild(b);
+      });
+    }
+    const fields = document.getElementById('fields');
+    prompts.forEach((q, i) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'field';
+      wrap.innerHTML = '<label>' + q + '</label>';
+      const ta = document.createElement('textarea');
+      ta.placeholder = '写下你的真实想法（自动跨端保存）...';
+      ta.value = state.notes[i] || '';
+      ta.oninput = () => { state.notes[i] = ta.value; save(); };
+      wrap.appendChild(ta);
+      fields.appendChild(wrap);
+    });
+    renderMoods();
+    document.getElementById('mem').onclick = async (ev) => {
+      const summary = prompts.map((q, i) => state.notes[i] ? q + ' ' + state.notes[i] : '').filter(Boolean).join('；');
+      if (!summary || !window.forma?.saveMemory) return;
+      const res = await window.forma.saveMemory('复盘记录（' + state.mood + '）：' + summary.slice(0, 180), 'goal');
+      if (res?.ok) ev.target.textContent = '✓ 已写入记忆';
+    };
+    document.getElementById('coach').onclick = () => {
+      const summary = prompts.map((q, i) => '- ' + q + '：' + (state.notes[i] || '（未填）')).join('\\n');
+      window.forma && window.forma.ask('以下是我今天的复盘手账（状态：' + state.mood + '）：\\n' + summary + '\\n\\n请给我简短温暖的反馈，并帮我规划明日第 1 个 25 分钟行动！');
+    };
+  </script>
+</body></html>`,
+  },
 ];

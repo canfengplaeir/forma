@@ -106,6 +106,7 @@ function sanitizeTools(raw: unknown): PluginDeclarativeTool[] | undefined {
       allowedDomains: Array.isArray(t.allowedDomains)
         ? t.allowedDomains.map((d) => String(d).trim().toLowerCase()).filter(Boolean)
         : undefined,
+      useServerProxy: Boolean(t.useServerProxy) || undefined,
       parametersSchema:
         t.parametersSchema && typeof t.parametersSchema === 'object'
           ? t.parametersSchema

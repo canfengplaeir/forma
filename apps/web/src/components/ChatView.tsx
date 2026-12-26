@@ -103,6 +103,8 @@ interface ChatViewProps {
   onOpenStudy?: () => void;
   onToggleStarMessage?: (convId: string, msgId: string) => void;
   onToggleConversationTag?: (convId: string, tag: string) => void;
+  externalDraft?: string | null;
+  onConsumeExternalDraft?: () => void;
 }
 
 const SLASH_COMMANDS = [
@@ -296,6 +298,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenStudy,
   onToggleStarMessage,
   onToggleConversationTag,
+  externalDraft,
+  onConsumeExternalDraft,
 }) => {
   const [input, setInput] = useState('');
   const [dismissedSetupBanner, setDismissedSetupBanner] = useState(false);
@@ -313,6 +317,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     segment: WidgetSegment;
     messageId: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!externalDraft) return;
+    setInput(externalDraft);
+    onConsumeExternalDraft?.();
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  }, [externalDraft, onConsumeExternalDraft]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
