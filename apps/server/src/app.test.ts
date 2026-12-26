@@ -142,4 +142,23 @@ describe('Forma Server integration tests', () => {
     expect(Array.isArray(info.publicIpv6)).toBe(true);
     expect(info.hasAuthToken).toBe(false);
   });
+
+  it('rejects non-HTTP protocols on /api/mcp/proxy and /api/plugin/fetch', async () => {
+    const workspaceDir = await makeTempDir('forma-proxy-');
+    const app = createFormaServer({ workspaceDir });
+
+    const badMcp = await app.request('/api/mcp/proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetUrl: 'file:///etc/passwd', payload: {} }),
+    });
+    expect(badMcp.status).toBe(400);
+
+    const badPlugin = await app.request('/api/plugin/fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetUrl: 'javascript:alert(1)' }),
+    });
+    expect(badPlugin.status).toBe(400);
+  });
 });

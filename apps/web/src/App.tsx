@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
@@ -25,14 +25,21 @@ import type { Conversation, StudioThemePreset } from '@forma/core';
 import { isCardDue, resolveStudioTheme } from '@forma/core';
 import { formaPluginRegistry, useAppStore, type ActiveTab } from './store/useAppStore.js';
 import { ChatView } from './components/ChatView.js';
-import { WorkspaceView } from './components/WorkspaceView.js';
-import { StudyView } from './components/StudyView.js';
-import { SettingsView } from './components/SettingsView.js';
 import { ToastContainer } from './components/ToastContainer.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { DesktopTitlebar } from './components/DesktopTitlebar.js';
 import { FormaLogo } from './components/FormaLogo.js';
 import { decodePairingHash } from './components/MobileConnectPanel.js';
+
+const WorkspaceView = lazy(() =>
+  import('./components/WorkspaceView.js').then((m) => ({ default: m.WorkspaceView })),
+);
+const StudyView = lazy(() =>
+  import('./components/StudyView.js').then((m) => ({ default: m.StudyView })),
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView.js').then((m) => ({ default: m.SettingsView })),
+);
 import {
   isTauriDesktop,
   sendNativeNotification,
@@ -888,6 +895,17 @@ export const App: React.FC = () => {
                 />
               )}
 
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center p-8">
+                    <div className="w-full max-w-md space-y-3">
+                      <div className="h-4 w-1/3 rounded-full forma-shimmer" />
+                      <div className="h-24 w-full rounded-2xl forma-shimmer" />
+                      <div className="h-24 w-full rounded-2xl forma-shimmer" />
+                    </div>
+                  </div>
+                }
+              >
               {store.activeTab === 'workspace' && (
                 <WorkspaceView
                   conversations={store.conversations}
@@ -970,6 +988,7 @@ export const App: React.FC = () => {
                   onImportJson={store.importWorkspaceJson}
                 />
               )}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </main>

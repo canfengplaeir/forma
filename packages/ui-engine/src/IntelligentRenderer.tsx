@@ -28,7 +28,7 @@ import {
   type WidgetSegment,
   type WidgetState,
 } from '@forma/core';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { MarkdownText } from './MarkdownText.js';
 import { WidgetShellActionContext } from './components/WidgetShell.js';
 import { ChecklistWidget } from './components/ChecklistWidget.js';
@@ -66,6 +66,50 @@ function injectPluginDataIntoHtml(templateHtml: string, data: unknown): string {
   return `${dataScript}${templateHtml}`;
 }
 
+interface WidgetBoundaryProps {
+  widgetType: string;
+  rawPayload: string;
+  children: React.ReactNode;
+}
+
+interface WidgetBoundaryState {
+  failed: boolean;
+  message: string;
+}
+
+class WidgetErrorBoundary extends React.Component<WidgetBoundaryProps, WidgetBoundaryState> {
+  state: WidgetBoundaryState = { failed: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): WidgetBoundaryState {
+    return { failed: true, message: error?.message || '组件渲染异常' };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="my-3 rounded-2xl border border-rose-500/25 bg-rose-500/[0.06] p-4 text-xs text-rose-800 dark:text-rose-200 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            组件渲染保护已隔离异常（iui:{this.props.widgetType}）：{this.state.message}
+          </span>
+          <button
+            type="button"
+            onClick={() => this.setState({ failed: false, message: '' })}
+            className="inline-flex items-center gap-1 rounded-lg border border-current/25 px-2 py-0.5 text-[11px] hover:bg-black/5 cursor-pointer"
+          >
+            <RotateCcw className="h-3 w-3" />
+            重试
+          </button>
+        </div>
+        <pre className="max-h-32 overflow-auto rounded-xl bg-black/80 p-2.5 font-mono text-[11px] text-zinc-200">
+          {this.props.rawPayload.slice(0, 800)}
+        </pre>
+      </div>
+    );
+  }
+}
+
 export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
   segment,
   widgetState,
@@ -87,9 +131,11 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
   const handleCanvas = onOpenCanvas ? () => onOpenCanvas(segment) : undefined;
 
   const wrap = (node: React.ReactNode) => (
-    <WidgetShellActionContext.Provider value={{ onOpenCanvas: handleCanvas }}>
-      {node}
-    </WidgetShellActionContext.Provider>
+    <WidgetErrorBoundary widgetType={segment.widgetType} rawPayload={segment.raw}>
+      <WidgetShellActionContext.Provider value={{ onOpenCanvas: handleCanvas }}>
+        {node}
+      </WidgetShellActionContext.Provider>
+    </WidgetErrorBoundary>
   );
 
   if (segment.status === 'error') {

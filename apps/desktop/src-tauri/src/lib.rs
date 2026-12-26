@@ -1,6 +1,8 @@
 mod storage;
 mod vault;
 
+#[cfg(desktop)]
+use serde::Deserialize;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
@@ -8,8 +10,57 @@ use tauri::{AppHandle, Manager};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter, WindowEvent,
+    Emitter, LogicalSize, Size, WindowEvent,
 };
+
+#[cfg(desktop)]
+#[derive(Serialize, Deserialize)]
+struct SavedWindowState {
+    width: f64,
+    height: f64,
+    maximized: bool,
+}
+
+#[cfg(desktop)]
+fn window_state_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("window_state.json"))
+}
+
+#[cfg(desktop)]
+fn restore_window_state(app: &AppHandle) {
+    let Some(path) = window_state_path(app) else { return };
+    let Ok(raw) = std::fs::read_to_string(path) else { return };
+    let Ok(saved) = serde_json::from_str::<SavedWindowState>(&raw) else { return };
+    if let Some(win) = app.get_webview_window("main") {
+        if saved.width >= 420.0 && saved.width <= 3840.0 && saved.height >= 600.0 && saved.height <= 2160.0 {
+            let _ = win.set_size(Size::Logical(LogicalSize::new(saved.width, saved.height)));
+            let _ = win.center();
+        }
+        if saved.maximized {
+            let _ = win.maximize();
+        }
+    }
+}
+
+#[cfg(desktop)]
+fn persist_window_state(window: &tauri::Window) {
+    let Some(path) = window_state_path(window.app_handle()) else { return };
+    let maximized = window.is_maximized().unwrap_or(false);
+    let scale = window.scale_factor().unwrap_or(1.0);
+    if let Ok(phys) = window.inner_size() {
+        let width = (phys.width as f64) / scale;
+        let height = (phys.height as f64) / scale;
+        if width >= 420.0 && height >= 600.0 {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let state = SavedWindowState { width, height, maximized };
+            if let Ok(json) = serde_json::to_string(&state) {
+                let _ = std::fs::write(path, json);
+            }
+        }
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -215,6 +266,7 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             {
+                restore_window_state(app.handle());
                 setup_desktop_features(app)?;
             }
             let _ = app;
@@ -225,6 +277,7 @@ pub fn run() {
     let builder = builder.on_window_event(|window, event| match event {
         // Minimize to Windows System Tray instead of killing active timers & auto-sync
         WindowEvent::CloseRequested { api, .. } => {
+            persist_window_state(window);
             let _ = window.hide();
             api.prevent_close();
         }
@@ -232,6 +285,9 @@ pub fn run() {
         WindowEvent::Resized(_) => {
             let is_max = window.is_maximized().unwrap_or(false);
             let _ = window.emit("forma://window-maximized", is_max);
+            if !is_max {
+                persist_window_state(window);
+            }
         }
         _ => {}
     });

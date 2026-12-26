@@ -208,6 +208,40 @@ export function createDemoConversation(): Conversation {
     { "id": "demo-h2", "name": "复习当天到期的 FSRS 闪卡", "targetDaysPerWeek": 7 }
   ]
 }
+\`\`\`
+
+### 6. 架构流程图（支持缩放、导 SVG、点节点追问）& 在线代码运行实验室
+
+\`\`\`iui:diagram
+{
+  "title": "Forma 跨端智能架构拓扑",
+  "description": "点击任意节点可让 AI 展开精讲，右上角支持缩放与导出矢量 SVG",
+  "direction": "LR",
+  "nodes": [
+    { "id": "ui", "label": "Windows / Android", "sublabel": "Tauri v2 + 离线 PWA", "accent": "blue" },
+    { "id": "iui", "label": "14 款交互组件", "sublabel": "沙箱 + Manifest v2 插件", "accent": "violet" },
+    { "id": "llm", "label": "DeepSeek V4.1", "sublabel": "思考 + 识图 + MCP 工具", "accent": "amber" },
+    { "id": "sync", "label": "多端自由同步", "sublabel": "IPv6 / Git / WebDAV / Obsidian", "accent": "emerald" }
+  ],
+  "edges": [
+    { "from": "ui", "to": "iui", "label": "流式渲染" },
+    { "from": "iui", "to": "llm", "label": "双向状态回传" },
+    { "from": "ui", "to": "sync", "label": "LWW 合并" }
+  ]
+}
+\`\`\`
+
+\`\`\`iui:code-lab
+{
+  "title": "二分查找实时演练（点击运行验证断言）",
+  "description": "在严格 CSP 离线沙箱中安全执行 JavaScript 并自动校验用例",
+  "language": "javascript",
+  "code": "function binarySearch(nums, target) {\n  let l = 0, r = nums.length - 1;\n  while (l <= r) {\n    const mid = (l + r) >> 1;\n    if (nums[mid] === target) return mid;\n    if (nums[mid] < target) l = mid + 1;\n    else r = mid - 1;\n  }\n  return -1;\n}\nconsole.log('查找 16 的下标 =', binarySearch([2, 5, 8, 12, 16, 23], 16));",
+  "tests": [
+    { "name": "正确找到目标元素 16", "expression": "binarySearch([2, 5, 8, 12, 16, 23], 16) === 4" },
+    { "name": "找不到元素时返回 -1", "expression": "binarySearch([2, 5, 8], 99) === -1" }
+  ]
+}
 \`\`\``;
 
   return {

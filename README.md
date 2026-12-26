@@ -1,100 +1,103 @@
 # Forma
 
-[English README](./README.en.md) · [贡献与插件开发指南](./CONTRIBUTING.md)
+[English README](./README.en.md) · [插件开发指南 (Manifest v2 & MCP)](./docs/PLUGINS.md) · [Android 安装指南](./docs/ANDROID.md) · [贡献指南](./CONTRIBUTING.md)
 
-**Forma** 是一个开源、跨平台、本地优先（Local-First）的 **Intelligent UI 个人助手与交互式学习工作台**。
+**Forma** 是一个开源、跨平台（**Windows + Android**）、本地优先（Local-First）的 **Intelligent UI 个人助手与交互式学习工作台**。
 
-受到 ChatGPT Intelligent UI 的启发，Forma 不只输出静态文字，而是让大模型按需在对话中流式构建**可交互的微组件与隔离沙箱画布**，并将交互结果持久化沉淀为你的个人工作台、FSRS 复习卡组与自动错题本。
+受到 ChatGPT Intelligent UI 的启发，Forma 不只输出静态文字，而是让大模型按需在对话中流式构建**可交互的微组件与隔离沙箱画布**，并将每一次学习与交互沉淀为跨端同步的个人工作台、FSRS 间隔复习卡组、学习热力图与自动错题本。
 
 ---
 
 ## 核心特性
 
-- **双层 Intelligent UI 渲染引擎（`@forma/ui-engine`，内置 12 个组件 + 插件扩展）**
-  - **11 个高频声明式组件**：任务清单（`checklist`）、随堂测验（`quiz`）、3D 翻转 FSRS 闪卡（`flashcard`）、安全公式滑块估算器（`slider-calc`）、响应式图表（`chart`）、学习路线/时间轴（`timeline`）、多维对比矩阵（`compare`）、交互思维导图（`mindmap`）、专注番茄钟（`pomodoro`）、分步防剧透推导（`steps`）、习惯打卡追踪器（`habit`）。
-  - **隔离交互沙箱（`sandbox`）**：通过严格 CSP + `sandbox="allow-scripts"` `iframe` 本地安全运行模型生成的 HTML/Canvas/SVG 交互演示，支持全屏沉浸体验。
-  - **本地 PDF/笔记知识库 & 语音速记**：离线懒加载解析 PDF、Markdown 与代码文档，内置中文二元分词 BM25 本地检索，支持一键生成复习套件（思维导图 + 测验 + 闪卡）与浏览器语音听写提问。
-  - **双向状态回写、全局待办聚合与一键钉选**：勾选任务、提交测验错题、评分闪卡均持久化保存并自动回传给 AI 上下文；工作台自动聚合所有未完成待办；任意组件可钉选到工作台长期使用。
-- **原生适配最新 DeepSeek V4 / V4.1 API**
-  - 默认支持 **`deepseek-flash`**（DeepSeek-V4.1-Flash，1M 上下文、**原生图像识别**、思考/非思考双模式）与 **`deepseek-v4-pro`**，也兼容任意 OpenAI 格式接口（Ollama / OpenRouter 等）。
-  - 支持 `thinking` 开关、`reasoning_effort` 调节、`reasoning_content` 思考链折叠展示与截图粘贴/拍题识图。
-  - 静态 System Prompt 前缀 + 动态上下文后置，最大化命中 DeepSeek 自动上下文缓存（Cache Hit）。
-- **灵活部署与可插拔跨端同步（Windows + Android）**
-  - **纯本地模式**：零服务端，浏览器 / 安卓 PWA / Tauri 原生端直连模型 API，数据存本地 IndexedDB。
-  - **自建服务同步插件（`@forma/plugin-sync-server`）**：同一份 `apps/server` 既可部署在云服务器，也可跑在自己电脑上，默认双栈监听 `[::]` 原生支持 **IPv6 + IPv4**，带 Bearer Token 鉴权。
-  - **Git 同步插件（`@forma/plugin-sync-git`）**：所有数据以人类可读的纯文本 JSON + Markdown 存储，支持纯浏览器/安卓直连 GitHub 私有仓库，或调用本机/云服原生 `git` 自动提交推送。
-  - **WebDAV 同步插件（`@forma/plugin-sync-webdav`）**：兼容坚果云、Nextcloud、Alist，内置服务端免 CORS 代理。
-  - **Obsidian / 本地 Markdown 笔记库插件（`@forma/plugin-sync-obsidian`）**：一键将本地 `.md` 笔记导入 BM25 知识库，并将错题本、闪卡与记忆反向导出为带 YAML 头的 Markdown。
-  - **无感自动同步 + 5 大场景模式**：支持编辑防抖静默同步与切窗自动拉取；支持在「全能助手 / 费曼导师 / 编程教练 / 个人管家 / 考前突击」间秒切，且零破坏 DeepSeek 静态前缀缓存。
-  - **原生跨端打包（`apps/desktop` · Tauri v2）**：支持一键打包 Windows 桌面安装包与 Android APK（自带 GitHub Actions CI 与自动 Release 工作流）。
+### 1. 双层 Intelligent UI 渲染引擎（`@forma/ui-engine`，内置 14 个交互组件 + 插件扩展）
+- **13 个高频声明式组件**：
+  - 任务清单（`checklist`）、随堂测验（`quiz`）、3D 翻转 FSRS 闪卡（`flashcard`，支持语音朗读）
+  - 安全公式滑块估算器（`slider-calc`，零 `eval`）、响应式图表（`chart`）、学习路线/时间轴（`timeline`）
+  - 多维对比矩阵（`compare`）、交互思维导图（`mindmap`）、专注番茄钟（`pomodoro`）
+  - 分步防剧透推导（`steps`）、习惯打卡追踪器（`habit`）
+  - **拓扑架构/流程图（`diagram`）**：离线分层 SVG 布局，支持缩放、导出 SVG 与点击节点追问
+  - **离线代码实验室（`code-lab`）**：CSP 严格隔离的浏览器 JavaScript 运行环境与自动化断言测试
+- **隔离交互沙箱（`sandbox`）**：严格 CSP + `sandbox="allow-scripts"` `iframe` 本地运行模型生成的 HTML/Canvas/SVG 交互应用，支持桌面端与安卓端全屏沉浸体验。
+- **组件级与全局错误隔离**：每个微组件均由独立 `ErrorBoundary` 守护，流式解析异常或插件错误绝不拖垮整个会话。
+
+### 2. 成熟插件平台（Manifest v2）与 MCP 工具协议桥接
+- **内置插件中心（`PluginCenter`）**：官方插件市场、已安装管理、自动生成配置表单、声明式工具实时调试器、社区 JSON/URL 导入器与开发者工作台。
+- **8 个官方开箱即用插件**：康奈尔笔记（`/cornell`）、生词本（`/vocab`）、在线英汉词典（`/dict`）、Wikipedia 检索（`/wiki`）、算法步进追踪（`/algo`）、加权决策矩阵（`/decide`）、敏捷看板（`/kanban`）、考试倒计时（`/ddl`）。
+- **`window.forma` v2 异步权限沙箱桥**：7 项细粒度权限控制（`ask` / `addFlashcards` / `saveMemory` / `searchKnowledge` / `getStudySummary` / `notify` / `copy`），插件配置同步且密钥仅留本地。
+- **MCP (Model Context Protocol) Streamable HTTP 桥接**：直连或通过服务端 `/api/mcp/proxy` 接入任意标准 MCP Server，自动拉取工具定义并无缝注入 DeepSeek 工具调用循环。
+
+### 3. 学习工作台 Pro & 知识库
+- **FSRS 间隔复习 & 错题闭环**：12 周跨端同步学习热力图、连续学习天数、**薄弱点雷达**（自动聚类未掌握错题并一键专项特训）、闪卡中英 TTS 朗读、Anki `.tsv`/`.csv` 批量导入导出、可搜索闪卡库。
+- **对话标签 & 星标洞察**：会话标签筛选、单条消息星标收藏、工作台自动聚合「星标洞察」与全局未完成待办。
+- **本地 PDF/Markdown 知识库 & 语音速记**：离线懒加载解析 PDF/Markdown/代码文档，内置中文二元分词 BM25 检索，支持一键生成复习套件（思维导图 + 测验 + 闪卡）。
+
+### 4. 原生适配最新 DeepSeek V4 / V4.1 API
+- 默认支持 **`deepseek-flash`**（DeepSeek-V4.1-Flash，1M 上下文、**原生识图**、统一思考模式）与 **`deepseek-v4-pro`**，兼容任意 OpenAI 格式接口（Ollama / OpenRouter 等）。
+- 支持 `thinking` 开关、`reasoning_effort` 调节、`reasoning_content` 多轮工具链完整回传、以及静态 System Prompt 前缀最大化 Context Cache 命中率。
+
+### 5. 旗舰跨端体验（Windows 无边框桌面 + Android 原生 APK）
+- **Windows 无边框高定桌面端**：自定义毛玻璃顶栏（拖拽、命令面板、同步灯、主题切换、Win11 窗口控制）+ 自动记忆窗口尺寸与最大化状态 + 全局快捷键 `Alt+Space` 唤起 + 系统托盘。
+- **Android 原生 APK（Tauri v2）**：定制雕塑感自适应图标（Adaptive Icon，支持圆形/方圆形/水滴形裁切）、底部导航与安全区适配、同时也支持离线 PWA 安装。
+- **5 套设计师主题 + 插件主题系统**：Alabaster 陶瓷白、Nordic 极光蓝、Matcha 和风茶、Amber 暖羊皮、Cobalt 暗夜钴，支持亮/暗模式自由组合。
+
+### 6. 灵活部署与 4 大可插拔同步引擎
+- **自建服务同步（`@forma/plugin-sync-server`）**：同一份 `apps/server` 可部署云服务器或家用电脑，默认双栈 `[::]` 原生支持 **IPv6 + IPv4**，并内置 WebDAV / MCP / Plugin 免 CORS 代理。
+- **Git 同步（`@forma/plugin-sync-git`）**：可读 JSON + Markdown 同步至 GitHub 私有仓库（纯前端/安卓免服务端直连）或本机 `git`。
+- **WebDAV 同步（`@forma/plugin-sync-webdav`）**：兼容坚果云、Nextcloud、Alist。
+- **Obsidian 双向笔记同步（`@forma/plugin-sync-obsidian`）**：一键导入本地 `.md` 知识库并反向导出带 YAML 头的错题/闪卡/记忆。
 
 ---
 
-## 快捷操作与交互亮点
+## 快捷操作
 
-- **`Ctrl + K` / `Cmd + K`**：全局快捷命令面板（秒切页面、切换主题/深度思考、触发同步、检索历史会话）。
-- **`Ctrl + B` / `Cmd + B`**：一键折叠/展开桌面侧栏，进入沉浸式阅读与学习。
-- **拖放 & 粘贴学习**：直接把题目截图（`Ctrl + V`）或学习文档/代码文件（`.md` / `.txt` / `.py` / `.ts` / `.json`）拖进对话窗即可分析并生成交互式讲解。
-- **沉浸全屏沙箱**：点击 `sandbox` 画布右上角全屏按钮，支持在桌面端与安卓手机上全屏操作物理/数学/算法交互动画。
+- **`Ctrl + K` / `Cmd + K`**：全局命令面板（跳转页面、切换主题/思考模式、同步、搜索历史会话）
+- **`Ctrl + B` / `Cmd + B`**：折叠/展开桌面侧栏
+- **`Alt + Space`**（Windows 原生端）：全局快捷唤起/隐藏 Forma
+- **拖放 & 粘贴学习**：截图粘贴（`Ctrl + V`）或拖入 `.pdf` / `.md` / `.py` / `.ts` 等文档直接交互式分析
 
 ---
 
 ## 快速开始
 
-### 1. 安装与本地开发
+### 1. 直接下载安装包（推荐）
+前往 [GitHub Releases](https://github.com/canfengplaeir/forma/releases) 下载最新版本的：
+- **Windows**：`Forma_*_x64-setup.exe` 或 `.msi`
+- **Android**：`Forma-android-arm64.apk`（详见 [Android 安装指南](./docs/ANDROID.md)）
+
+### 2. 本地源码开发
 
 ```bash
 npm install
 npm run dev
 ```
 
-- 前端开发地址：`http://localhost:5173`（支持直接点击「体验 Intelligent UI 离线交互演示」，无需配置 API Key 即可试玩全部组件）
-- 服务端默认地址：`http://localhost:8787`（已双栈绑定 `[::]`）
+- 前端：`http://localhost:5173`（无需 API Key 即可点击「体验 Intelligent UI 离线交互演示」体验全部 14 个组件）
+- 服务端：`http://localhost:8787`（双栈监听 `[::]`）
 
-### 2. 单进程生产运行（云服务器 / 家用电脑 IPv6）
-
-**方式 A：Windows 本机 IPv6 一键启动**
+### 3. 单进程生产运行（云服务器 / 家用电脑 IPv6）
 
 ```powershell
-# 自动构建并双栈监听 [::]:8787，自动打印本机 IPv6 地址与访问令牌
+# Windows 本机一键 IPv6 启动
 .\scripts\start-ipv6.ps1
 ```
 
-**方式 B：云服务器 Docker Compose 一键部署**
-
 ```bash
-# 在同目录创建 .env 填入 FORMA_AUTH_TOKEN 与可选 DEEPSEEK_API_KEY
+# 云服务器 Docker Compose 部署（先复制 .env.example 为 .env）
 docker compose up -d --build
 ```
 
-**方式 C：手动 Node 启动**
+### 4. 构建原生端与测试
 
 ```bash
-npm run build
-$env:FORMA_AUTH_TOKEN="your-secret-token"
-$env:DEEPSEEK_API_KEY="sk-your-deepseek-key"   # 可选
-npm start
-```
+npm run build && npm test && npm run typecheck
 
-启动后控制台会自动打印本机的 **LAN IPv4** 和 **公网 IPv6** 访问地址（例如 `http://[240e:...]:8787`），安卓手机打开该地址即可直接使用，并可通过浏览器「添加到主屏幕」作为 PWA 安装。
-
-### 3. 打包原生 Windows 桌面端 / Android APK（Tauri v2）
-
-```bash
-# Windows 桌面端开发与打包（需要已安装 Rust 工具链与 WebView2）
-npm run dev:windows --workspace=@forma/desktop
+# Windows 原生打包（需 Rust + WebView2）
 npm run build:windows --workspace=@forma/desktop
 
-# Android 端初始化与打包（需要安装 Android SDK / NDK 并配置 ANDROID_HOME、NDK_HOME）
+# Android 原生打包（需 Android SDK / NDK）
 npm run android:init --workspace=@forma/desktop
 npm run build:android --workspace=@forma/desktop
-```
-
-### 4. 运行测试与类型检查
-
-```bash
-npm test
-npm run typecheck
 ```
 
 ---
@@ -104,16 +107,19 @@ npm run typecheck
 ```text
 forma/
 ├── packages/
-│   ├── core/              # 数据模型、IUI Zod Schema、流式解析器、DeepSeek V4 引擎、FSRS、插件 SDK
-│   └── ui-engine/         # 7 大内置交互组件 + 安全数学求值器 + 严格 CSP 全屏沙箱画布
+│   ├── core/              # 数据模型、14 组件 Zod Schema、流式解析器、DeepSeek V4 引擎、FSRS、Manifest v2 插件 & MCP 协议、主题与学习统计
+│   └── ui-engine/         # 14 大内置交互组件（含 Diagram & CodeLab）、安全数学求值器、CSP 全屏沙箱、插件渲染桥
 ├── plugins/
 │   ├── sync-server/       # 自建服务（IPv4/IPv6/云服务器）同步插件
-│   ├── sync-git/          # Git 同步插件（GitHub API / 本机 Git）与文本编解码器
-│   └── sync-webdav/       # WebDAV 同步插件（坚果云 / Nextcloud / Alist）
-└── apps/
-    ├── server/            # Hono 双栈 IPv6 自托管服务端 + WebDAV 代理 + 静态前端托管
-    ├── web/               # React 19 + Vite + Tailwind v4 + Motion 响应式桌面/安卓 PWA 前端
-    └── desktop/           # Tauri v2 Windows 桌面端与 Android 原生打包壳
+│   ├── sync-git/          # Git 同步插件（GitHub API / 本机 Git）
+│   ├── sync-webdav/       # WebDAV 同步插件（坚果云 / Nextcloud / Alist）
+│   └── sync-obsidian/     # Obsidian 本地 Markdown 双向同步插件
+├── apps/
+│   ├── server/            # Hono 双栈 IPv6 自托管服务端 + WebDAV/MCP/Plugin CORS 代理
+│   ├── web/               # React 19 + Vite + Tailwind v4 + Motion 懒加载响应式桌面/安卓 PWA 前端
+│   └── desktop/           # Tauri v2 无边框 Windows 桌面端 + Android 原生打包壳
+├── docs/                  # 插件开发指南（PLUGINS.md）、Android 安装指南（ANDROID.md）
+└── examples/plugins/      # 示例社区插件包（.forma-plugin.json）
 ```
 
 ## License
