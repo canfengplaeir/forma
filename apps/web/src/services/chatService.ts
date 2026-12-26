@@ -31,19 +31,28 @@ export async function* streamFormaChat(params: RunChatParams): AsyncIterable<Str
   const { settings, workspace, messages, pluginRegistry, extraTurnMessages, tools, signal } = params;
 
   // Combine code-registered ComponentPlugins + user-enabled sandbox UserComponentPlugins
-  const userEnabledPlugins: ComponentPlugin[] = Object.values(workspace.userPlugins ?? {})
-    .filter((p) => !p.deletedAt && p.enabled)
+  const activeUserPlugins = Object.values(workspace.userPlugins ?? {}).filter(
+    (p) => !p.deletedAt && p.enabled,
+  );
+  const userEnabledPlugins: ComponentPlugin[] = activeUserPlugins
+    .filter((p) => Boolean(p.widgetType?.trim()) && Boolean(p.promptInstruction?.trim()))
     .map((p) => ({
       id: p.id,
       name: p.name,
       widgetType: p.widgetType,
       promptInstruction: p.promptInstruction,
     }));
+  const extraPluginDirectives = activeUserPlugins
+    .filter((p) => Boolean(p.systemPromptSnippet?.trim()))
+    .map((p) => ({
+      name: p.name,
+      snippet: p.systemPromptSnippet!,
+    }));
 
-  const systemPrompt = buildStaticSystemPrompt([
-    ...(pluginRegistry?.listComponentPlugins() ?? []),
-    ...userEnabledPlugins,
-  ]);
+  const systemPrompt = buildStaticSystemPrompt(
+    [...(pluginRegistry?.listComponentPlugins() ?? []), ...userEnabledPlugins],
+    extraPluginDirectives,
+  );
 
   const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
   const knowledgeDocs = Object.values(workspace.knowledgeDocs ?? {});

@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 2,
+  "id": "community-focus-ambient",
+  "name": "离线专注白噪音混音台（Focus Ambient）",
+  "version": "1.0.0",
+  "author": "Forma Community",
+  "license": "MIT",
+  "category": "assistant",
+  "tags": ["白噪音", "专注", "离线WebAudio"],
+  "description": "纯前端 WebAudio 离线合成雨声粉噪、深海棕噪与轻柔白噪，免外链资源，可钉选到工作台配合番茄钟深度专注。",
+  "permissions": ["ui:widget", "notifications"],
+  "slashCommands": [
+    {
+      "cmd": "/ambient",
+      "title": "打开离线白噪音混音台",
+      "desc": "生成专注白噪音/粉噪/棕噪调音台",
+      "prefix": "请用离线专注白噪音混音台（iui:focus-ambient）为我打开一个专注声景面板："
+    }
+  ],
+  "paletteCommands": [
+    {
+      "id": "open-ambient",
+      "label": "打开离线白噪音专注混音台",
+      "hint": "/ambient",
+      "prompt": "请直接生成一个离线专注白噪音混音台（iui:focus-ambient），预设为雨夜深度自习风格。"
+    }
+  ],
+  "widgetType": "focus-ambient",
+  "promptInstruction": "Emit a focus ambient mixer JSON inside ```iui:focus-ambient:\n{ \"title\": \"专注声景混音台\", \"preset\": \"雨夜深度自习\", \"white\": 15, \"pink\": 45, \"brown\": 30 }",
+  "sampleData": {
+    "title": "雨夜深度自习声景",
+    "preset": "雨夜自习",
+    "white": 12,
+    "pink": 48,
+    "brown": 35
+  },
+  "templateHtml": "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>body{padding:14px;font-size:13px}.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}.btn{border:none;background:var(--accent);color:#fff;border-radius:10px;padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer}.btn.off{background:var(--surface);color:var(--fg);border:1px solid var(--border)}.row{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px}.row label{display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;color:var(--muted)}.row span{font-family:monospace;font-weight:700;color:var(--fg)}input[type=range]{width:100%;accent-color:var(--accent)}</style></head><body><div class=\"top\"><strong id=\"preset\">离线声景</strong><button id=\"toggle\" class=\"btn\">▶ 开启白噪音</button></div><div class=\"row\"><label>柔和雨声（粉红噪音）<span id=\"vp\">0%</span></label><input id=\"pink\" type=\"range\" min=\"0\" max=\"100\" /></div><div class=\"row\"><label>深海低频（布朗噪音）<span id=\"vb\">0%</span></label><input id=\"brown\" type=\"range\" min=\"0\" max=\"100\" /></div><div class=\"row\"><label>清脆空气（白噪音）<span id=\"vw\">0%</span></label><input id=\"white\" type=\"range\" min=\"0\" max=\"100\" /></div><script>const d=window.__FORMA_DATA__||{};const st=window.__FORMA_STATE__||{};const mix={pink:st.pink??d.pink??45,brown:st.brown??d.brown??30,white:st.white??d.white??10};document.getElementById('preset').textContent=d.preset||'离线专注声景';let ctx=null,gains=null,playing=false;function makeNoise(type){const len=ctx.sampleRate*2;const buf=ctx.createBuffer(1,len,ctx.sampleRate);const out=buf.getChannelData(0);let b0=0,b1=0,b2=0,last=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;if(type==='white'){out[i]=w*0.25;}else if(type==='pink'){b0=0.997*b0+w*0.029;b1=0.985*b1+w*0.032;b2=0.950*b2+w*0.048;out[i]=(b0+b1+b2+w*0.04)*0.6;}else{last=(last+0.02*w)/1.02;out[i]=last*1.4;}}const src=ctx.createBufferSource();src.buffer=buf;src.loop=true;const g=ctx.createGain();src.connect(g);g.connect(ctx.destination);src.start();return g;}function syncGains(){if(!gains)return;gains.pink.gain.value=(mix.pink/100)*0.35;gains.brown.gain.value=(mix.brown/100)*0.45;gains.white.gain.value=(mix.white/100)*0.22;}function updateUi(){document.getElementById('pink').value=mix.pink;document.getElementById('brown').value=mix.brown;document.getElementById('white').value=mix.white;document.getElementById('vp').textContent=mix.pink+'%';document.getElementById('vb').textContent=mix.brown+'%';document.getElementById('vw').textContent=mix.white+'%';syncGains();}['pink','brown','white'].forEach((k)=>{document.getElementById(k).oninput=(e)=>{mix[k]=Number(e.target.value);updateUi();window.forma&&window.forma.saveState(mix);};});document.getElementById('toggle').onclick=()=>{const btn=document.getElementById('toggle');if(!playing){const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC();gains={pink:makeNoise('pink'),brown:makeNoise('brown'),white:makeNoise('white')};syncGains();playing=true;btn.textContent='⏸ 暂停声景';btn.className='btn off';window.forma&&window.forma.notify('专注声景已开启','success');}else{ctx&&ctx.close();ctx=null;gains=null;playing=false;btn.textContent='▶ 开启白噪音';btn.className='btn';}};updateUi();</script></body></html>"
+}

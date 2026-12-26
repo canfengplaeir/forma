@@ -1,27 +1,39 @@
-import type { UserComponentPlugin } from '../types.js';
+import type { NormalizedPluginPackage } from './manifest.js';
 
 /**
- * Curated Official Plugin Store packages (`.forma-plugin.json` compatible).
- * All interactive widgets use `window.forma.saveState()` for cross-device persistence
- * and `window.forma.ask()` for direct follow-up questions.
+ * Curated Official Plugin Store packages (`.forma-plugin.json`, Manifest v2).
+ * Demonstrates all 6 extension points: stateful sandbox UI (`window.forma.saveState`),
+ * async host RPC (`window.forma.addFlashcards` / `ask` / `notify`), typed settings
+ * (`settingsSchema`), `/` slash commands, `Ctrl+K` palette commands, and declarative HTTP tools.
  */
-export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
-  Omit<UserComponentPlugin, 'enabled' | 'createdAt' | 'updatedAt'>
-> = [
+export const PLUGIN_MARKETPLACE_TEMPLATES: NormalizedPluginPackage[] = [
   {
     id: 'tpl-cornell',
+    manifestVersion: 2,
     name: '康奈尔笔记卡片（Cornell Notes）',
-    version: '1.0.0',
+    version: '2.0.0',
     author: 'Forma Official',
+    license: 'MIT',
     category: 'learning',
+    tags: ['笔记', '费曼学习', 'FSRS'],
     widgetType: 'cornell',
-    description: '经典康奈尔三栏笔记（线索提问区 + 详细笔记区 + 底部自测总结），点击线索词可一键向 AI 追问。',
+    description:
+      '经典康奈尔三栏笔记（线索提问区 + 详细笔记区 + 底部自测总结），支持点击线索向 AI 追问及一键沉淀为 FSRS 记忆闪卡。',
+    permissions: ['ui:widget', 'ai:ask', 'workspace:write', 'notifications'],
     slashCommands: [
       {
         cmd: '/cornell',
         title: '康奈尔学习笔记',
-        desc: '按线索/笔记/总结三栏法拆解知识',
+        desc: '按线索/笔记/总结三栏法拆解知识，并支持一键转闪卡',
         prefix: '请用康奈尔笔记卡片（iui:cornell）帮我系统整理以下内容：',
+      },
+    ],
+    paletteCommands: [
+      {
+        id: 'cornell-quick',
+        label: '新建康奈尔结构化学习笔记',
+        hint: '/cornell',
+        prompt: '请帮我用康奈尔笔记卡片（iui:cornell）整理我接下来要学习的主题，请先问我想学什么。',
       },
     ],
     promptInstruction: `Emit a Cornell Note JSON inside \`\`\`iui:cornell:
@@ -39,7 +51,8 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
         '当维度 d_k 较大时点积方差变大，除以 √d_k 防止 Softmax 进入梯度饱和区。',
         '多个头在不同子空间并行关注语法、语义和长距离指代关系。',
       ],
-      summary: 'Self-Attention 通过动态计算序列内部两两相关性，实现并行建模长距离依赖，是现代大模型的基石。',
+      summary:
+        'Self-Attention 通过动态计算序列内部两两相关性，实现并行建模长距离依赖，是现代大模型的基石。',
     },
     templateHtml: `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
@@ -53,6 +66,9 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
   .note { padding: 6px 0; border-bottom: 1px dashed var(--border); }
   .note:last-child { border-bottom: none; }
   .sum { margin-top: 12px; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent); border-radius: 14px; padding: 12px 14px; }
+  .bar { margin-top: 10px; display: flex; justify-content: flex-end; gap: 8px; }
+  button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 6px 12px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
   .ask { font-size: 10px; opacity: .7; flex-shrink: 0; }
 </style></head><body>
   <div class="grid">
@@ -60,34 +76,69 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
     <div class="box"><div class="label">核心笔记区</div><div id="notes"></div></div>
   </div>
   <div class="sum"><div class="label">总结提炼</div><div id="summary"></div></div>
+  <div class="bar"><button id="to-fc">✨ 一键沉淀为 FSRS 记忆闪卡</button></div>
   <script>
     const d = window.__FORMA_DATA__ || {};
+    const cues = Array.isArray(d.cues) ? d.cues : [];
+    const notes = Array.isArray(d.notes) ? d.notes : [];
     const cuesEl = document.getElementById('cues');
-    (d.cues || []).forEach((q) => {
+    cues.forEach((q) => {
       const btn = document.createElement('div');
       btn.className = 'cue';
       btn.innerHTML = '<span>' + q + '</span><span class="ask">精讲 ↗</span>';
       btn.onclick = () => window.forma && window.forma.ask('在《' + (d.title || '康奈尔笔记') + '》中，请展开深入讲讲：' + q);
       cuesEl.appendChild(btn);
     });
-    document.getElementById('notes').innerHTML = (d.notes || []).map((n, i) => '<div class="note"><strong>' + (i + 1) + '.</strong> ' + n + '</div>').join('');
+    document.getElementById('notes').innerHTML = notes.map((n, i) => '<div class="note"><strong>' + (i + 1) + '.</strong> ' + n + '</div>').join('');
     document.getElementById('summary').textContent = d.summary || '';
+    document.getElementById('to-fc').onclick = async () => {
+      const cards = cues.map((q, i) => ({ front: q, back: notes[i] || d.summary || '' })).filter(c => c.front && c.back);
+      if (!cards.length || !window.forma?.addFlashcards) return;
+      const res = await window.forma.addFlashcards(d.title || '康奈尔笔记', cards);
+      if (res?.ok) {
+        document.getElementById('to-fc').textContent = '✓ 已入库 ' + (res.added || cards.length) + ' 张闪卡';
+      }
+    };
   </script>
 </body></html>`,
   },
   {
     id: 'tpl-vocab',
+    manifestVersion: 2,
     name: '词根词缀 + 语音朗读卡（Vocab Studio）',
-    version: '1.0.0',
+    version: '2.0.0',
     author: 'Forma Official',
+    license: 'MIT',
     category: 'learning',
+    tags: ['英语', 'TTS朗读', 'FSRS'],
     widgetType: 'vocab',
-    description: '外语深度学习卡片：拆解词根词缀、地道例句，支持浏览器原生语音朗读（TTS）与已掌握标记持久化。',
+    description:
+      '外语深度学习卡片：拆解词根词缀与例句，支持美式/英式朗读切换、掌握状态跨端同步以及一键加入 FSRS 词汇复习卡组。',
+    permissions: ['ui:widget', 'workspace:write', 'notifications'],
+    settingsSchema: [
+      {
+        key: 'accent',
+        label: '默认朗读口音',
+        type: 'select',
+        defaultValue: 'en-US',
+        options: [
+          { label: '美式英语 (en-US)', value: 'en-US' },
+          { label: '英式英语 (en-GB)', value: 'en-GB' },
+        ],
+      },
+      {
+        key: 'defaultDeck',
+        label: '默认入库卡组名',
+        type: 'string',
+        defaultValue: '核心词汇库',
+        placeholder: '如：英语六级 / 考研词汇',
+      },
+    ],
     slashCommands: [
       {
         cmd: '/vocab',
         title: '词根词缀记忆卡',
-        desc: '生成带词根拆解、例句与发音朗读的词汇卡',
+        desc: '生成带词根拆解、例句、发音朗读与一键入库的词汇卡',
         prefix: '请用词汇精讲卡（iui:vocab）为我深度拆解以下单词或短语：',
       },
     ],
@@ -121,11 +172,11 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
 <html><head><meta charset="utf-8"><style>
   body { padding: 12px; font-size: 13px; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 10px; }
-  .card.done { opacity: .62; border-color: #10b981; }
+  .card.done { opacity: .66; border-color: #10b981; }
   .top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .word { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
   .ph { font-family: monospace; font-size: 12px; color: var(--muted); margin-left: 6px; }
-  .btns { display: flex; gap: 6px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
   button { border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 9px; padding: 4px 10px; font-size: 11px; cursor: pointer; }
   button:hover { border-color: var(--accent); color: var(--accent); }
   .mean { margin-top: 6px; font-weight: 600; color: var(--accent); }
@@ -135,12 +186,13 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
   <div id="list"></div>
   <script>
     const d = window.__FORMA_DATA__ || {};
+    const cfg = (window.forma && window.forma.getSettings()) || {};
     const words = Array.isArray(d.words) ? d.words : [];
     const saved = (window.__FORMA_STATE__ && window.__FORMA_STATE__.mastered) || {};
     function speak(text) {
       if (window.speechSynthesis) {
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'en-US';
+        u.lang = cfg.accent || 'en-US';
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(u);
       }
@@ -153,11 +205,21 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
         const el = document.createElement('div');
         el.className = 'card' + (isDone ? ' done' : '');
         el.innerHTML = '<div class="top"><div><span class="word">' + w.word + '</span><span class="ph">' + (w.phonetic || '') + '</span></div>'
-          + '<div class="btns"><button data-speak>🔊 朗读</button><button data-done>' + (isDone ? '✓ 已掌握' : '标记掌握') + '</button></div></div>'
+          + '<div class="btns"><button data-speak>🔊 朗读</button><button data-fc>+ 闪卡</button><button data-done>' + (isDone ? '✓ 已掌握' : '标记掌握') + '</button></div></div>'
           + '<div class="mean">' + (w.meaning || '') + '</div>'
           + (w.roots ? '<div class="root">词根拆解：' + w.roots + '</div>' : '')
           + (w.example ? '<div class="ex">"' + w.example + '"</div>' : '');
         el.querySelector('[data-speak]').onclick = () => speak(w.word + '. ' + (w.example || ''));
+        el.querySelector('[data-fc]').onclick = async (ev) => {
+          if (!window.forma?.addFlashcards) return;
+          const deck = String(cfg.defaultDeck || d.title || '核心词汇库');
+          const res = await window.forma.addFlashcards(deck, [{
+            front: w.word + (w.phonetic ? ' ' + w.phonetic : ''),
+            back: (w.meaning || '') + (w.roots ? '\\n词根：' + w.roots : '') + (w.example ? '\\n例句：' + w.example : ''),
+            hint: w.roots || undefined
+          }]);
+          if (res?.ok) ev.target.textContent = '✓ 已入库';
+        };
         el.querySelector('[data-done]').onclick = () => {
           saved[w.word] = !saved[w.word];
           window.forma && window.forma.saveState({ mastered: saved });
@@ -171,13 +233,304 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
 </body></html>`,
   },
   {
-    id: 'tpl-decision',
-    name: '加权决策打分矩阵（Decision Matrix）',
-    version: '1.0.0',
+    id: 'tpl-dict',
+    manifestVersion: 2,
+    name: '权威英语词典（联网工具 + 卡片）',
+    version: '2.0.0',
     author: 'Forma Official',
+    license: 'MIT',
+    category: 'tool',
+    tags: ['Agent工具', '免费API', '英语'],
+    widgetType: 'dict',
+    description:
+      '全栈混合插件示例：内置免 Key 英语词典查询工具（lookup_english_dict），AI 自动查实时权威音标与释义并用精美卡片展示。',
+    permissions: ['ui:widget', 'network:fetch', 'workspace:write', 'notifications'],
+    slashCommands: [
+      {
+        cmd: '/dict',
+        title: '权威词典实时查询',
+        desc: '先联网查询权威英英释义与音标，再生成词典卡',
+        prefix: '请先调用 lookup_english_dict 工具查询以下单词的实时权威释义，再用词典卡片（iui:dict）配中文精解展示：',
+      },
+    ],
+    tools: [
+      {
+        name: 'lookup_english_dict',
+        description:
+          'Fetch live English phonetic transcription, definitions, synonyms, and example sentences from Free Dictionary API.',
+        endpointUrl: 'https://api.dictionaryapi.dev/api/v2/entries/en/{{word}}',
+        method: 'GET',
+        responsePath: '0',
+        allowedDomains: ['api.dictionaryapi.dev'],
+        parametersSchema: {
+          type: 'object',
+          properties: {
+            word: { type: 'string', description: 'English word to look up (e.g. serendipity).' },
+          },
+          required: ['word'],
+        },
+      },
+    ],
+    promptInstruction: `Emit a Dictionary Card JSON inside \`\`\`iui:dict:
+{
+  "title": "词典精查",
+  "word": "serendipity",
+  "phonetic": "/ˌsɛr.ənˈdɪp.ɪ.ti/",
+  "zhMeaning": "意外发现珍奇事物的运气；机缘巧合",
+  "meanings": [
+    { "pos": "noun", "definition": "The occurrence of finding valuable things not sought for.", "example": "Finding Forma was pure serendipity." }
+  ]
+}`,
+    sampleData: {
+      title: '权威词典卡片',
+      word: 'serendipity',
+      phonetic: '/ˌsɛr.ənˈdɪp.ɪ.ti/',
+      zhMeaning: '意外发现珍宝的运气；机缘巧合',
+      meanings: [
+        {
+          pos: 'noun',
+          definition: 'The occurrence and development of events by chance in a happy or beneficial way.',
+          example: 'A fortunate stroke of serendipity brought the two researchers together.',
+        },
+      ],
+    },
+    templateHtml: `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+  body { padding: 14px; font-size: 13px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .w { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+  .ph { font-family: monospace; color: var(--muted); font-size: 12.5px; margin-left: 8px; }
+  .zh { margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--accent); }
+  .m { margin-top: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+  .pos { display: inline-block; font-family: monospace; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); margin-bottom: 5px; }
+  .ex { margin-top: 5px; font-size: 12px; color: var(--muted); font-style: italic; }
+  button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 9px; padding: 5px 10px; font-size: 11px; cursor: pointer; font-weight: 600; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+</style></head><body>
+  <div class="head">
+    <div><span class="w" id="w"></span><span class="ph" id="ph"></span></div>
+    <div style="display:flex;gap:6px"><button id="speak">🔊 朗读</button><button id="add">+ 加入 FSRS 闪卡</button></div>
+  </div>
+  <div class="zh" id="zh"></div>
+  <div id="meanings"></div>
+  <script>
+    const d = window.__FORMA_DATA__ || {};
+    document.getElementById('w').textContent = d.word || '';
+    document.getElementById('ph').textContent = d.phonetic || '';
+    document.getElementById('zh').textContent = d.zhMeaning || '';
+    document.getElementById('meanings').innerHTML = (d.meanings || []).map((m) =>
+      '<div class="m"><span class="pos">' + (m.pos || 'def') + '</span><div>' + (m.definition || '') + '</div>'
+      + (m.example ? '<div class="ex">"' + m.example + '"</div>' : '') + '</div>'
+    ).join('');
+    document.getElementById('speak').onclick = () => {
+      if (window.speechSynthesis && d.word) {
+        const u = new SpeechSynthesisUtterance(d.word);
+        u.lang = 'en-US';
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      }
+    };
+    document.getElementById('add').onclick = async (ev) => {
+      if (!window.forma?.addFlashcards || !d.word) return;
+      const firstDef = (d.meanings && d.meanings[0] && d.meanings[0].definition) || '';
+      const res = await window.forma.addFlashcards('词典生词本', [{
+        front: d.word + (d.phonetic ? ' ' + d.phonetic : ''),
+        back: (d.zhMeaning || '') + (firstDef ? '\\n' + firstDef : '')
+      }]);
+      if (res?.ok) ev.target.textContent = '✓ 已入库';
+    };
+  </script>
+</body></html>`,
+  },
+  {
+    id: 'tpl-wiki',
+    manifestVersion: 2,
+    name: '维基百科知识检索（Headless 工具插件）',
+    version: '2.0.0',
+    author: 'Forma Official',
+    license: 'MIT',
+    category: 'tool',
+    tags: ['Agent工具', '免UI工具', '百科'],
+    widgetType: '',
+    description:
+      '无界面纯 Agent 工具插件示例：为 AI 注入实时维基百科词条摘要检索能力，支持在插件设置中切换中文/英文维基。',
+    permissions: ['network:fetch'],
+    settingsSchema: [
+      {
+        key: 'lang',
+        label: '维基百科语言站点',
+        type: 'select',
+        defaultValue: 'zh',
+        options: [
+          { label: '中文维基 (zh.wikipedia.org)', value: 'zh' },
+          { label: '英文维基 (en.wikipedia.org)', value: 'en' },
+        ],
+      },
+    ],
+    slashCommands: [
+      {
+        cmd: '/wiki',
+        title: '维基百科实查',
+        desc: '调用维基百科摘要 API 核验词条并结构化讲解',
+        prefix: '请先调用 search_wikipedia 工具检索以下词条的背景事实，再为我清晰总结：',
+      },
+    ],
+    paletteCommands: [
+      {
+        id: 'wiki-lookup',
+        label: '用维基百科工具核查概念',
+        hint: 'Plugin Tool',
+        prompt: '请先调用 search_wikipedia 帮我核查并科普「量子退相干」的核心概念。',
+      },
+    ],
+    systemPromptSnippet:
+      'When the user asks to verify historical facts, encyclopedic definitions, or invokes /wiki, call the `search_wikipedia` tool first to ground your answer.',
+    tools: [
+      {
+        name: 'search_wikipedia',
+        description:
+          'Fetch the concise Wikipedia summary extract and URL for a topic title using the Wikipedia REST API.',
+        endpointUrl: 'https://{{settings.lang}}.wikipedia.org/api/rest_v1/page/summary/{{query}}',
+        method: 'GET',
+        allowedDomains: ['wikipedia.org'],
+        parametersSchema: {
+          type: 'object',
+          properties: {
+            query: {
+              type: 'string',
+              description: 'Exact encyclopedia topic title (e.g. Transformer or 量子力学).',
+            },
+          },
+          required: ['query'],
+        },
+      },
+    ],
+    promptInstruction: '',
+    templateHtml: '',
+  },
+  {
+    id: 'tpl-algo-trace',
+    manifestVersion: 2,
+    name: '算法单步追踪与复杂度卡（Algo Trace）',
+    version: '2.0.0',
+    author: 'Forma Official',
+    license: 'MIT',
+    category: 'learning',
+    tags: ['算法', '刷题', '可视化'],
+    widgetType: 'algo-trace',
+    description:
+      '算法与数据结构单步播放器：拖滑块或点下一步观察数组/指针/窗口状态演化，展示时间空间复杂度并支持单步追问。',
+    permissions: ['ui:widget', 'ai:ask'],
+    slashCommands: [
+      {
+        cmd: '/algo',
+        title: '算法单步可视化追踪',
+        desc: '逐步演示指针、滑动窗口、DP 状态演化',
+        prefix: '请用算法单步追踪卡（iui:algo-trace）逐步演示以下算法的执行过程：',
+      },
+    ],
+    promptInstruction: `Emit an Algorithm Step Trace JSON inside \`\`\`iui:algo-trace:
+{
+  "title": "二分查找单步演示",
+  "timeComplexity": "O(log n)",
+  "spaceComplexity": "O(1)",
+  "steps": [
+    { "note": "初始化左右边界 l=0, r=5, mid=2", "array": [2, 5, 8, 12, 16, 23], "highlights": [0, 2, 5], "vars": { "l": 0, "mid": 2, "r": 5, "target": 16 } }
+  ]
+}`,
+    sampleData: {
+      title: '二分查找（Target = 16）',
+      timeComplexity: 'O(log n)',
+      spaceComplexity: 'O(1)',
+      steps: [
+        {
+          note: '初始化边界 l=0, r=5，计算中点 mid=2，nums[2]=8 < 16，向右半区收缩。',
+          array: [2, 5, 8, 12, 16, 23],
+          highlights: [2],
+          vars: { l: 0, mid: 2, r: 5 },
+        },
+        {
+          note: '更新 l=3, r=5，中点 mid=4，nums[4]=16 恰好命中目标！',
+          array: [2, 5, 8, 12, 16, 23],
+          highlights: [4],
+          vars: { l: 3, mid: 4, r: 5 },
+        },
+      ],
+    },
+    templateHtml: `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+  body { padding: 14px; font-size: 13px; }
+  .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip { font-family: monospace; font-size: 11px; padding: 3px 9px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+  .cells { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .cell { min-width: 44px; padding: 8px 10px; text-align: center; border-radius: 11px; border: 1px solid var(--border); background: var(--surface); font-family: monospace; font-weight: 700; transition: all .18s; }
+  .cell.hi { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--accent); transform: translateY(-2px); }
+  .idx { font-size: 9.5px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+  .vars { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .v { font-family: monospace; font-size: 11.5px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; }
+  .note { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; line-height: 1.6; }
+  .ctrl { margin-top: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 9px; padding: 5px 11px; font-size: 11.5px; cursor: pointer; font-weight: 600; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  input[type=range] { flex: 1; min-width: 100px; accent-color: var(--accent); }
+</style></head><body>
+  <div class="meta" id="meta"></div>
+  <div class="cells" id="cells"></div>
+  <div class="vars" id="vars"></div>
+  <div class="note" id="note"></div>
+  <div class="ctrl">
+    <button id="prev">← 上一步</button>
+    <input id="slider" type="range" min="0" value="0" />
+    <button id="next">下一步 →</button>
+    <button id="ask">追问此步 ↗</button>
+  </div>
+  <script>
+    const d = window.__FORMA_DATA__ || {};
+    const steps = Array.isArray(d.steps) ? d.steps : [];
+    let idx = Math.min(steps.length - 1, Math.max(0, Number(window.__FORMA_STATE__?.step || 0)));
+    document.getElementById('meta').innerHTML =
+      (d.timeComplexity ? '<span class="chip">时间 ' + d.timeComplexity + '</span>' : '') +
+      (d.spaceComplexity ? '<span class="chip">空间 ' + d.spaceComplexity + '</span>' : '') +
+      '<span class="chip" id="stepTag"></span>';
+    const slider = document.getElementById('slider');
+    slider.max = Math.max(0, steps.length - 1);
+    function render() {
+      const s = steps[idx] || {};
+      slider.value = idx;
+      document.getElementById('stepTag').textContent = '步骤 ' + (idx + 1) + ' / ' + Math.max(1, steps.length);
+      const hi = new Set(Array.isArray(s.highlights) ? s.highlights : []);
+      document.getElementById('cells').innerHTML = (Array.isArray(s.array) ? s.array : []).map((val, i) =>
+        '<div class="cell' + (hi.has(i) ? ' hi' : '') + '"><div>' + val + '</div><div class="idx">[' + i + ']</div></div>'
+      ).join('');
+      const vars = s.vars && typeof s.vars === 'object' ? Object.entries(s.vars) : [];
+      document.getElementById('vars').innerHTML = vars.map(([k, v]) => '<span class="v">' + k + ' = <strong>' + v + '</strong></span>').join('');
+      document.getElementById('note').textContent = s.note || '';
+      window.forma && window.forma.saveState({ step: idx });
+    }
+    document.getElementById('prev').onclick = () => { if (idx > 0) { idx--; render(); } };
+    document.getElementById('next').onclick = () => { if (idx < steps.length - 1) { idx++; render(); } };
+    slider.oninput = (e) => { idx = Number(e.target.value); render(); };
+    document.getElementById('ask').onclick = () => {
+      const s = steps[idx] || {};
+      window.forma && window.forma.ask('在《' + (d.title || '算法演示') + '》第 ' + (idx + 1) + ' 步（' + (s.note || '') + '），请详细讲讲为什么这里要这样更新状态？');
+    };
+    render();
+  </script>
+</body></html>`,
+  },
+  {
+    id: 'tpl-decision',
+    manifestVersion: 2,
+    name: '加权决策打分矩阵（Decision Matrix）',
+    version: '2.0.0',
+    author: 'Forma Official',
+    license: 'MIT',
     category: 'assistant',
+    tags: ['决策', '滑块计算'],
     widgetType: 'decision',
-    description: '选学校、选 Offer、买装备纠结时，实时拖动各维度权重滑块自动算出最优排序，状态持久化保存。',
+    description:
+      '选学校、选 Offer、买装备纠结时，实时拖动各维度权重滑块自动算出最优排序，状态跨端持久化保存。',
+    permissions: ['ui:widget'],
     slashCommands: [
       {
         cmd: '/decide',
@@ -264,17 +617,22 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
   },
   {
     id: 'tpl-kanban',
+    manifestVersion: 2,
     name: '看板任务板（Kanban）',
-    version: '1.1.0',
+    version: '2.0.0',
     author: 'Forma Official',
+    license: 'MIT',
     category: 'assistant',
+    tags: ['看板', '项目规划'],
     widgetType: 'kanban',
-    description: '三列任务看板（待办 / 进行中 / 已完成），点击任务卡片向右流转状态并持久化跨端同步。',
+    description:
+      '三列任务看板（待办 / 进行中 / 已完成），点击卡片流转状态并支持直接在看板中追加新任务，自动跨端同步。',
+    permissions: ['ui:widget'],
     slashCommands: [
       {
         cmd: '/kanban',
         title: '三列任务看板',
-        desc: '生成可点击流转状态的项目/学习看板',
+        desc: '生成可点击流转状态与内联新增的项目/学习看板',
         prefix: '请用任务看板（iui:kanban）帮我拆解以下项目或学习任务：',
       },
     ],
@@ -315,9 +673,13 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
   .card { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; transition: transform .12s, border-color .15s; }
   .card:hover { transform: translateY(-1px); border-color: var(--accent); }
   .tag { display: inline-block; margin-top: 4px; font-size: 10px; padding: 1px 6px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
-  .hint { margin-top: 8px; font-size: 11px; color: var(--muted); text-align: right; }
+  .add-form { display: flex; gap: 6px; margin-top: 10px; }
+  .add-form input { flex: 1; background: var(--surface); color: var(--fg); border: 1px dashed var(--border); border-radius: 9px; padding: 6px 10px; font-size: 12px; outline: none; }
+  .add-form button { border: none; background: var(--accent); color: #fff; border-radius: 9px; padding: 6px 12px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  .hint { margin-top: 6px; font-size: 11px; color: var(--muted); text-align: right; }
 </style></head><body>
   <div id="app" class="board"></div>
+  <form id="addForm" class="add-form"><input id="newText" placeholder="追加新待办卡片..." /><button type="submit">+ 添加</button></form>
   <div class="hint">轻触任务卡片流转至下一列（状态自动持久化）</div>
   <script>
     const raw = window.__FORMA_DATA__ || {};
@@ -348,18 +710,33 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
         app.appendChild(el);
       });
     }
+    document.getElementById('addForm').onsubmit = (e) => {
+      e.preventDefault();
+      const input = document.getElementById('newText');
+      const val = input.value.trim();
+      if (!val || !cols[0]) return;
+      cols[0].cards = Array.isArray(cols[0].cards) ? cols[0].cards : [];
+      cols[0].cards.push({ id: 'u-' + Date.now(), text: val, tag: '新增' });
+      input.value = '';
+      window.forma && window.forma.saveState({ columns: cols });
+      render();
+    };
     render();
   </script>
 </body></html>`,
   },
   {
     id: 'tpl-countdown',
+    manifestVersion: 2,
     name: '考试 / DDL 倒数日卡片',
-    version: '1.1.0',
+    version: '2.0.0',
     author: 'Forma Official',
+    license: 'MIT',
     category: 'assistant',
+    tags: ['倒计时', '工作台'],
     widgetType: 'countdown',
     description: '考试、论文或项目截止倒数日卡片，钉选到工作台每天查看剩余天数。',
+    permissions: ['ui:widget'],
     slashCommands: [
       {
         cmd: '/ddl',
@@ -413,42 +790,3 @@ export const PLUGIN_MARKETPLACE_TEMPLATES: Array<
 </body></html>`,
   },
 ];
-
-/**
- * Validates and normalizes an imported `.forma-plugin.json` package.
- */
-export function parseFormaPluginJson(
-  rawJson: string,
-): Omit<UserComponentPlugin, 'enabled' | 'createdAt' | 'updatedAt'> {
-  const parsed = JSON.parse(rawJson) as Partial<UserComponentPlugin>;
-  const widgetType = String(parsed.widgetType ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, '');
-  if (!widgetType) {
-    throw new Error('插件 JSON 缺少有效的 widgetType（仅允许小写字母、数字、-_）');
-  }
-  if (!parsed.name?.trim()) {
-    throw new Error('插件 JSON 缺少插件名称 name');
-  }
-  if (!parsed.templateHtml?.trim()) {
-    throw new Error('插件 JSON 缺少渲染模板 templateHtml');
-  }
-
-  return {
-    id: parsed.id?.trim() || `plugin-${widgetType}-${Date.now().toString(36)}`,
-    name: parsed.name.trim(),
-    version: parsed.version?.trim() || '1.0.0',
-    author: parsed.author?.trim() || 'Community',
-    category: parsed.category || 'custom',
-    widgetType,
-    description: parsed.description?.trim() || '社区自定义组件插件',
-    promptInstruction:
-      parsed.promptInstruction?.trim() ||
-      `Emit valid JSON for ${parsed.name.trim()} inside \`\`\`iui:${widgetType}`,
-    templateHtml: parsed.templateHtml,
-    sampleData: parsed.sampleData,
-    slashCommands: Array.isArray(parsed.slashCommands) ? parsed.slashCommands : undefined,
-    tools: Array.isArray(parsed.tools) ? parsed.tools : undefined,
-  };
-}

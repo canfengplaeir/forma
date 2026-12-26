@@ -76,6 +76,7 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
   onFlashcardRate,
   onPomodoroComplete,
   onAskFollowUp,
+  pluginBridge,
 }) => {
   const streaming = segment.status === 'streaming';
   const handlePin = onPinToggle ? () => onPinToggle(segment) : undefined;
@@ -277,7 +278,12 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
       }
 
       const userPlugin = userPlugins?.find(
-        (p) => !p.deletedAt && p.enabled && p.widgetType === segment.widgetType,
+        (p) =>
+          !p.deletedAt &&
+          p.enabled &&
+          p.widgetType &&
+          p.templateHtml &&
+          p.widgetType === segment.widgetType,
       );
       if (userPlugin) {
         const html = injectPluginDataIntoHtml(userPlugin.templateHtml, segment.data);
@@ -293,6 +299,10 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
               html,
             }}
             initialState={savedData}
+            pluginSettings={pluginBridge?.getPluginSettings?.(userPlugin.id)}
+            pluginPermissions={userPlugin.permissions}
+            pluginManifestVersion={userPlugin.manifestVersion}
+            pluginBridge={pluginBridge}
             streaming={streaming}
             pinned={pinned}
             isDark={isDark}
@@ -338,6 +348,7 @@ export const IntelligentRenderer: React.FC<IntelligentRendererProps> = ({
   onFlashcardRate,
   onPomodoroComplete,
   onAskFollowUp,
+  pluginBridge,
 }) => {
   const segments = useMemo(
     () => parseIntelligentContent(content, messageId),
@@ -365,6 +376,7 @@ export const IntelligentRenderer: React.FC<IntelligentRendererProps> = ({
               onFlashcardRate={onFlashcardRate}
               onPomodoroComplete={onPomodoroComplete}
               onAskFollowUp={onAskFollowUp}
+              pluginBridge={pluginBridge}
             />
           </div>
         ),

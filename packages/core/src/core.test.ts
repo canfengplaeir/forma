@@ -4,11 +4,16 @@ import {
   buildStaticSystemPrompt,
   createEmptyWorkspace,
   createFlashcardRecord,
+  extractJsonByPath,
+  interpolatePluginTemplate,
+  isUrlAllowedForPlugin,
   mergeWorkspaces,
   parseFormaPluginJson,
+  parseFormaPluginRegistryJson,
   parseIntelligentContent,
   PLUGIN_MARKETPLACE_TEMPLATES,
   repairPartialJson,
+  resolvePluginEffectiveSettings,
   retrieveKnowledgePassages,
   scheduleFlashcard,
 } from './index.js';
@@ -362,15 +367,99 @@ describe('Forma plugin package (.forma-plugin.json) & official marketplace templ
     );
   });
 
-  it('ships 5 official marketplace plugins with valid schema, sampleData, and slash commands', () => {
-    expect(PLUGIN_MARKETPLACE_TEMPLATES).toHaveLength(5);
+  it('supports headless Manifest v2 tool plugins, registry indices, template interpolation, and domain allowlists', () => {
+    const headless = parseFormaPluginJson(
+      JSON.stringify({
+        manifestVersion: 2,
+        id: 'headless-wiki',
+        name: 'Headless Wiki',
+        permissions: ['network:fetch'],
+        settingsSchema: [
+          { key: 'lang', label: 'Language', type: 'select', defaultValue: 'zh' },
+          { key: 'apiKey', label: 'Secret', type: 'secret' },
+        ],
+        tools: [
+          {
+            name: 'wiki_search',
+            description: 'Lookup Wikipedia',
+            endpointUrl: 'https://{{settings.lang}}.wikipedia.org/api/rest_v1/page/summary/{{query}}',
+            allowedDomains: ['wikipedia.org'],
+          },
+        ],
+      }),
+    );
+    expect(headless.widgetType).toBe('');
+    expect(headless.manifestVersion).toBe(2);
+    expect(headless.tools).toHaveLength(1);
+
+    // Secrets stay excluded when includeSecrets = false (iframe safety)
+    const safeForIframe = resolvePluginEffectiveSettings(
+      headless,
+      { lang: 'en' },
+      { apiKey: 'top-secret' },
+      false,
+    );
+    expect(safeForIframe).toEqual({ lang: 'en' });
+
+    const withSecrets = resolvePluginEffectiveSettings(
+      headless,
+      { lang: 'en' },
+      { apiKey: 'top-secret' },
+      true,
+    );
+    expect(withSecrets).toEqual({ lang: 'en', apiKey: 'top-secret' });
+
+    const url = interpolatePluginTemplate(
+      headless.tools![0].endpointUrl!,
+      { query: 'Quantum mechanics' },
+      withSecrets,
+      true,
+    );
+    expect(url).toBe('https://en.wikipedia.org/api/rest_v1/page/summary/Quantum%20mechanics');
+    expect(isUrlAllowedForPlugin(url, ['wikipedia.org']).ok).toBe(true);
+    expect(isUrlAllowedForPlugin('https://evil.example.com/steal', ['wikipedia.org']).ok).toBe(false);
+    expect(extractJsonByPath({ data: { items: [{ title: 'Forma' }] } }, 'data.items.0.title')).toBe('Forma');
+
+    const registry = parseFormaPluginRegistryJson(
+      JSON.stringify({
+        plugins: [
+          { name: 'P1', widgetType: 'p1', templateHtml: '<div/>' },
+          { name: 'P2', tools: [{ name: 't2', description: 'tool' }] },
+        ],
+      }),
+    );
+    expect(registry).toHaveLength(2);
+  });
+
+  it('merges pluginSettings across devices using LWW timestamps', () => {
+    const a = createEmptyWorkspace();
+    const b = createEmptyWorkspace();
+    a.pluginSettings = {
+      'tpl-wiki': { pluginId: 'tpl-wiki', values: { lang: 'zh' }, updatedAt: '2026-12-20T00:00:00Z' },
+    };
+    b.pluginSettings = {
+      'tpl-wiki': { pluginId: 'tpl-wiki', values: { lang: 'en' }, updatedAt: '2026-12-26T00:00:00Z' },
+    };
+    const res = mergeWorkspaces(a, b);
+    expect(res.merged.pluginSettings?.['tpl-wiki']?.values.lang).toBe('en');
+  });
+
+  it('ships 8 official Manifest v2 marketplace plugins with valid schema, permissions, and extensions', () => {
+    expect(PLUGIN_MARKETPLACE_TEMPLATES).toHaveLength(8);
     const seenTypes = new Set<string>();
     for (const tpl of PLUGIN_MARKETPLACE_TEMPLATES) {
-      expect(tpl.widgetType).toMatch(/^[a-z0-9_-]+$/);
-      expect(seenTypes.has(tpl.widgetType)).toBe(false);
-      seenTypes.add(tpl.widgetType);
-      expect(tpl.templateHtml).toContain('window.__FORMA_DATA__');
-      expect(tpl.sampleData).toBeTruthy();
+      expect(tpl.manifestVersion).toBe(2);
+      expect(tpl.permissions && tpl.permissions.length).toBeGreaterThan(0);
+      if (tpl.widgetType) {
+        expect(tpl.widgetType).toMatch(/^[a-z0-9_-]+$/);
+        expect(seenTypes.has(tpl.widgetType)).toBe(false);
+        seenTypes.add(tpl.widgetType);
+        expect(tpl.templateHtml).toContain('window.__FORMA_DATA__');
+        expect(tpl.sampleData).toBeTruthy();
+      } else {
+        // Headless plugin must provide tools or directives
+        expect(tpl.tools && tpl.tools.length).toBeGreaterThan(0);
+      }
       expect(tpl.slashCommands && tpl.slashCommands.length).toBeGreaterThan(0);
       expect(tpl.slashCommands?.[0].cmd.startsWith('/')).toBe(true);
     }

@@ -11,13 +11,20 @@ import {
   Moon,
   Pin,
   Plus,
+  Puzzle,
   RefreshCw,
   Search,
   Settings,
   Sparkles,
   Sun,
 } from 'lucide-react';
-import type { Conversation, ErrorNote, KnowledgeDoc, UserMemory } from '@forma/core';
+import type {
+  Conversation,
+  ErrorNote,
+  KnowledgeDoc,
+  UserComponentPlugin,
+  UserMemory,
+} from '@forma/core';
 import type { ActiveTab } from '../store/useAppStore.js';
 
 interface CommandAction {
@@ -37,6 +44,7 @@ interface CommandPaletteProps {
   knowledgeDocs?: KnowledgeDoc[];
   errorNotes?: ErrorNote[];
   memories?: UserMemory[];
+  userPlugins?: UserComponentPlugin[];
   isDark: boolean;
   thinkingEnabled: boolean;
   onNewChat: () => void;
@@ -46,6 +54,7 @@ interface CommandPaletteProps {
   onToggleTheme: () => void;
   onToggleThinking: () => void;
   onQuickSync: () => void;
+  onRunPluginPrompt?: (prompt: string) => void;
 }
 
 function buildSnippet(text: string, q: string): string {
@@ -64,6 +73,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   knowledgeDocs = [],
   errorNotes = [],
   memories = [],
+  userPlugins = [],
   isDark,
   thinkingEnabled,
   onNewChat,
@@ -73,6 +83,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onToggleTheme,
   onToggleThinking,
   onQuickSync,
+  onRunPluginPrompt,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -86,8 +97,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
   }, [open]);
 
-  const baseActions = useMemo<CommandAction[]>(
-    () => [
+  const baseActions = useMemo<CommandAction[]>(() => {
+    const core: CommandAction[] = [
       {
         id: 'new-chat',
         group: '快捷操作',
@@ -156,18 +167,38 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <Settings className="h-4 w-4" />,
         run: () => onNavigate('settings'),
       },
-    ],
-    [
-      isDark,
-      onLoadDemo,
-      onNavigate,
-      onNewChat,
-      onQuickSync,
-      onToggleTheme,
-      onToggleThinking,
-      thinkingEnabled,
-    ],
-  );
+    ];
+
+    const pluginCmds: CommandAction[] = [];
+    if (onRunPluginPrompt) {
+      for (const p of userPlugins) {
+        if (p.deletedAt || !p.enabled || !p.paletteCommands?.length) continue;
+        for (const pc of p.paletteCommands) {
+          pluginCmds.push({
+            id: `plugin-cmd-${p.id}-${pc.id}`,
+            group: '插件指令',
+            label: pc.label,
+            hint: pc.hint || p.name,
+            icon: <Puzzle className="h-4 w-4 text-blue-500 dark:text-sky-400" />,
+            run: () => onRunPluginPrompt(pc.prompt),
+          });
+        }
+      }
+    }
+
+    return [...core, ...pluginCmds];
+  }, [
+    isDark,
+    onLoadDemo,
+    onNavigate,
+    onNewChat,
+    onQuickSync,
+    onRunPluginPrompt,
+    onToggleTheme,
+    onToggleThinking,
+    thinkingEnabled,
+    userPlugins,
+  ]);
 
   const filtered = useMemo<CommandAction[]>(() => {
     const q = query.trim().toLowerCase();

@@ -7,6 +7,7 @@ export * from './iui/parser.js';
 export * from './iui/prompt.js';
 export * from './plugins/types.js';
 export * from './plugins/registry.js';
+export * from './plugins/manifest.js';
 export * from './plugins/templates.js';
 export * from './providers/types.js';
 export * from './providers/deepseek.js';

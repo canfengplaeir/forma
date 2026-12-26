@@ -208,17 +208,31 @@ Rules for \`iui:sandbox\`:
 - Make it responsive (width 100%, touch-friendly controls for mobile Android and desktop Windows).
 - Example fence header: \`\`\`iui:sandbox title="交互式单位圆与正弦波"`;
 
-export function buildStaticSystemPrompt(componentPlugins: ComponentPlugin[] = []): string {
-  if (componentPlugins.length === 0) {
-    return STATIC_IUI_SYSTEM_PROMPT;
+export function buildStaticSystemPrompt(
+  componentPlugins: ComponentPlugin[] = [],
+  extraPluginDirectives: Array<{ name: string; snippet: string }> = [],
+): string {
+  const sections: string[] = [STATIC_IUI_SYSTEM_PROMPT];
+  const validWidgets = componentPlugins.filter(
+    (p) => Boolean(p.widgetType?.trim()) && Boolean(p.promptInstruction?.trim()),
+  );
+  if (validWidgets.length > 0) {
+    const extraDocs = validWidgets
+      .map(
+        (plugin, idx) =>
+          `### Plugin ${idx + 1}. \`iui:${plugin.widgetType}\` — ${plugin.name}\n${plugin.promptInstruction}`,
+      )
+      .join('\n\n');
+    sections.push(`## Installed Component Plugins\n${extraDocs}`);
   }
-  const extraDocs = componentPlugins
-    .map(
-      (plugin, idx) =>
-        `### Plugin ${idx + 1}. \`iui:${plugin.widgetType}\` — ${plugin.name}\n${plugin.promptInstruction}`,
-    )
-    .join('\n\n');
-  return `${STATIC_IUI_SYSTEM_PROMPT}\n\n## Installed Component Plugins\n${extraDocs}`;
+  const validDirectives = extraPluginDirectives.filter((d) => Boolean(d.snippet?.trim()));
+  if (validDirectives.length > 0) {
+    const dirDocs = validDirectives
+      .map((d) => `### Plugin Directive — ${d.name}\n${d.snippet.trim()}`)
+      .join('\n\n');
+    sections.push(`## Installed Workflow & Tool Plugin Instructions\n${dirDocs}`);
+  }
+  return sections.join('\n\n');
 }
 
 export interface DynamicContextInput {

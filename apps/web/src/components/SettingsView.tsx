@@ -1,47 +1,36 @@
 import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import {
   BookMarked,
   CheckCircle2,
   Cloud,
   Download,
-  Eye,
   FolderOpen,
   GitBranch,
-  Globe,
   HardDrive,
   KeyRound,
   Monitor,
-  Pencil,
-  Plus,
   Puzzle,
   RefreshCw,
   Server,
-  Share2,
   Sliders,
   Smartphone,
-  Terminal,
-  Trash2,
   Upload,
   Wrench,
-  X,
   XCircle,
   Zap,
 } from 'lucide-react';
 import {
-  BUILTIN_WIDGET_SCHEMAS,
   DEEPSEEK_DEFAULT_BASE_URL,
   DEEPSEEK_MODELS,
-  parseFormaPluginJson,
-  PLUGIN_MARKETPLACE_TEMPLATES,
   type AppSettings,
   type PluginRegistry,
   type UserComponentPlugin,
   type WorkspaceSnapshot,
 } from '@forma/core';
-import { WidgetBlockRenderer } from '@forma/ui-engine';
+import type { PluginBridgeHost } from '@forma/ui-engine';
 import { MobileConnectPanel } from './MobileConnectPanel.js';
+import { PluginCenter } from './PluginCenter.js';
 import {
   getTauriRuntimeInfo,
   inspectNativeObsidianVault,
@@ -59,6 +48,7 @@ interface SettingsViewProps {
   workspace: WorkspaceSnapshot;
   pluginRegistry: PluginRegistry;
   userPlugins: UserComponentPlugin[];
+  pluginBridge?: PluginBridgeHost;
   isDark?: boolean;
   canInstallPwa?: boolean;
   onInstallPwa?: () => void;
@@ -68,6 +58,12 @@ interface SettingsViewProps {
   onUpsertUserPlugin: (plugin: Omit<UserComponentPlugin, 'createdAt' | 'updatedAt'>) => void;
   onToggleUserPlugin: (id: string) => void;
   onDeleteUserPlugin: (id: string) => void;
+  onUpdatePluginSetting: (
+    pluginId: string,
+    key: string,
+    value: string | number | boolean,
+  ) => void;
+  onUpdatePluginSecret: (pluginId: string, key: string, value: string) => void;
   onImportJson: (raw: string) => void;
 }
 
@@ -110,6 +106,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   workspace,
   pluginRegistry,
   userPlugins,
+  pluginBridge,
   isDark = false,
   canInstallPwa = false,
   onInstallPwa,
@@ -119,27 +116,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpsertUserPlugin,
   onToggleUserPlugin,
   onDeleteUserPlugin,
+  onUpdatePluginSetting,
+  onUpdatePluginSecret,
   onImportJson,
 }) => {
   const [section, setSection] = useState<SettingsSection>('model');
   const [tauriInfo, setTauriInfo] = useState<TauriRuntimeInfo | null>(null);
-  const [previewPlugin, setPreviewPlugin] = useState<{
-    plugin: Omit<UserComponentPlugin, 'createdAt' | 'updatedAt'>;
-    sampleData: unknown;
-  } | null>(null);
 
   useEffect(() => {
     void getTauriRuntimeInfo().then(setTauriInfo);
   }, []);
 
-  useEffect(() => {
-    if (!previewPlugin) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPreviewPlugin(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [previewPlugin]);
   const [apiTestMsg, setApiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [apiTesting, setApiTesting] = useState(false);
   const [serverTestMsg, setServerTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -147,132 +134,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [webdavTestMsg, setWebdavTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [obsidianTestMsg, setObsidianTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
-
-  // Custom plugin editor & marketplace state
-  const [pluginCategory, setPluginCategory] = useState<'all' | 'learning' | 'assistant'>('all');
-  const [pluginImportUrl, setPluginImportUrl] = useState('');
-  const [pluginImportBusy, setPluginImportBusy] = useState(false);
-  const [pluginMsg, setPluginMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [showPluginCreator, setShowPluginCreator] = useState(false);
-  const [editingPluginId, setEditingPluginId] = useState<string | null>(null);
-  const [newPluginName, setNewPluginName] = useState('');
-  const [newPluginType, setNewPluginType] = useState('');
-  const [newPluginDesc, setNewPluginDesc] = useState('');
-  const [newPluginPrompt, setNewPluginPrompt] = useState('');
-  const [newPluginSlashCmd, setNewPluginSlashCmd] = useState('');
-  const [newPluginSlashPrefix, setNewPluginSlashPrefix] = useState('');
-  const [newPluginSampleJson, setNewPluginSampleJson] = useState(
-    '{\n  "title": "示例组件",\n  "items": ["条目 A", "条目 B"]\n}',
-  );
-  const [newPluginToolName, setNewPluginToolName] = useState('');
-  const [newPluginToolDesc, setNewPluginToolDesc] = useState('');
-  const [newPluginToolUrl, setNewPluginToolUrl] = useState('');
-  const [newPluginHtml, setNewPluginHtml] = useState(
-    '<!DOCTYPE html><html><body style="padding:12px"><pre id="out"></pre><script>document.getElementById("out").textContent = JSON.stringify(window.__FORMA_DATA__, null, 2);</script></body></html>',
-  );
-
-  const exportPluginPackage = (plugin: UserComponentPlugin) => {
-    const pkg = {
-      id: plugin.id,
-      name: plugin.name,
-      version: plugin.version || '1.0.0',
-      author: plugin.author || 'Forma User',
-      category: plugin.category || 'custom',
-      widgetType: plugin.widgetType,
-      description: plugin.description,
-      promptInstruction: plugin.promptInstruction,
-      templateHtml: plugin.templateHtml,
-      ...(plugin.sampleData !== undefined ? { sampleData: plugin.sampleData } : {}),
-      ...(plugin.slashCommands?.length ? { slashCommands: plugin.slashCommands } : {}),
-      ...(plugin.tools?.length ? { tools: plugin.tools } : {}),
-    };
-    const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${plugin.widgetType}.forma-plugin.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setPluginMsg({ ok: true, text: `已导出插件包 ${plugin.widgetType}.forma-plugin.json` });
-  };
-
-  const handleImportPluginRaw = (rawText: string) => {
-    try {
-      const parsed = parseFormaPluginJson(rawText);
-      onUpsertUserPlugin({ ...parsed, enabled: true });
-      setPluginMsg({
-        ok: true,
-        text: `成功安装并启用插件「${parsed.name}」(iui:${parsed.widgetType})`,
-      });
-    } catch (err) {
-      setPluginMsg({
-        ok: false,
-        text: `插件解析失败：${err instanceof Error ? err.message : String(err)}`,
-      });
-    }
-  };
-
-  const handleInstallPluginFromUrl = async () => {
-    const url = pluginImportUrl.trim();
-    if (!url) return;
-    if (!/^https?:\/\//i.test(url)) {
-      setPluginMsg({ ok: false, text: '请输入 http:// 或 https:// 开头的插件 JSON 地址' });
-      return;
-    }
-    setPluginImportBusy(true);
-    setPluginMsg(null);
-    try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-      const text = await res.text();
-      handleImportPluginRaw(text);
-      setPluginImportUrl('');
-    } catch (err) {
-      setPluginMsg({
-        ok: false,
-        text: `远程安装失败：${err instanceof Error ? err.message : String(err)}`,
-      });
-    } finally {
-      setPluginImportBusy(false);
-    }
-  };
-
-  const openPluginEditor = (existing?: UserComponentPlugin) => {
-    if (existing) {
-      setEditingPluginId(existing.id);
-      setNewPluginName(existing.name);
-      setNewPluginType(existing.widgetType);
-      setNewPluginDesc(existing.description);
-      setNewPluginPrompt(existing.promptInstruction);
-      setNewPluginHtml(existing.templateHtml);
-      setNewPluginSlashCmd(existing.slashCommands?.[0]?.cmd ?? '');
-      setNewPluginSlashPrefix(existing.slashCommands?.[0]?.prefix ?? '');
-      setNewPluginSampleJson(
-        existing.sampleData !== undefined
-          ? JSON.stringify(existing.sampleData, null, 2)
-          : '{\n  "title": "示例预览"\n}',
-      );
-      setNewPluginToolName(existing.tools?.[0]?.name ?? '');
-      setNewPluginToolDesc(existing.tools?.[0]?.description ?? '');
-      setNewPluginToolUrl(existing.tools?.[0]?.endpointUrl ?? '');
-    } else {
-      setEditingPluginId(null);
-      setNewPluginName('');
-      setNewPluginType('');
-      setNewPluginDesc('');
-      setNewPluginPrompt('');
-      setNewPluginSlashCmd('');
-      setNewPluginSlashPrefix('');
-      setNewPluginSampleJson('{\n  "title": "示例组件",\n  "items": ["条目 A", "条目 B"]\n}');
-      setNewPluginToolName('');
-      setNewPluginToolDesc('');
-      setNewPluginToolUrl('');
-      setNewPluginHtml(
-        '<!DOCTYPE html><html><body style="padding:12px"><pre id="out"></pre><script>document.getElementById("out").textContent = JSON.stringify(window.__FORMA_DATA__, null, 2);</script></body></html>',
-      );
-    }
-    setShowPluginCreator(true);
-  };
 
   const testModelApi = async () => {
     setApiTesting(true);
@@ -1172,580 +1033,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* SECTION: PLUGINS */}
         {section === 'plugins' && (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="space-y-4"
-          >
-            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-4 shadow-xs">
-              <div>
-                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
-                  已注册同步插件（SyncPlugin）
-                </h2>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  所有同步后端均遵循 <code className="font-mono">@forma/core</code> 统一插件协议，社区可按同一接口扩展 S3/R2、Syncthing 或自定义云存储。
-                </p>
-              </div>
-              <div className="grid gap-2.5 sm:grid-cols-3">
-                {pluginRegistry.listSyncPlugins().map((plugin) => (
-                  <div
-                    key={plugin.id}
-                    className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025] p-3.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-blue-600 dark:text-sky-400">
-                        {plugin.id}
-                      </span>
-                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                        已装载
-                      </span>
-                    </div>
-                    <div className="mt-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                      {plugin.name}
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                      {plugin.description}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-4 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
-                    可视化组件插件市场与生态中心（.forma-plugin.json）
-                  </h2>
-                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                    插件可绑定交互画布、状态持久化（<code className="font-mono">window.forma.saveState</code>）、自定义 <code className="font-mono">/</code> 斜杠指令与声明式 Agent 工具。
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer">
-                    <Upload className="h-3.5 w-3.5" />
-                    导入 JSON
-                    <input
-                      type="file"
-                      accept=".json,application/json"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        handleImportPluginRaw(await file.text());
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      showPluginCreator ? setShowPluginCreator(false) : openPluginEditor()
-                    }
-                    className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    {showPluginCreator ? '收起编辑器' : '自建组件插件'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Install community plugin from remote URL */}
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025] p-2.5">
-                <Globe className="h-4 w-4 shrink-0 text-zinc-400 ml-1" />
-                <input
-                  type="url"
-                  value={pluginImportUrl}
-                  onChange={(e) => setPluginImportUrl(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleInstallPluginFromUrl();
-                    }
-                  }}
-                  placeholder="粘贴社区插件 .forma-plugin.json 直链 URL（如 GitHub Raw）一键安装..."
-                  className="min-w-[200px] flex-1 bg-transparent text-xs text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none font-mono"
-                />
-                <button
-                  type="button"
-                  disabled={pluginImportBusy || !pluginImportUrl.trim()}
-                  onClick={() => void handleInstallPluginFromUrl()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1.5 text-[11px] font-semibold text-white dark:text-zinc-900 disabled:opacity-40 cursor-pointer"
-                >
-                  {pluginImportBusy ? '安装中...' : '从 URL 安装'}
-                </button>
-              </div>
-
-              {pluginMsg && (
-                <p
-                  className={`flex items-center gap-1.5 text-xs ${
-                    pluginMsg.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
-                  }`}
-                >
-                  {pluginMsg.ok ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  ) : (
-                    <XCircle className="h-4 w-4 shrink-0" />
-                  )}
-                  {pluginMsg.text}
-                </p>
-              )}
-
-              {/* Category Filter Pills */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: `全部官方插件 (${PLUGIN_MARKETPLACE_TEMPLATES.length})` },
-                    {
-                      id: 'learning',
-                      label: `学习工具 (${PLUGIN_MARKETPLACE_TEMPLATES.filter((t) => t.category === 'learning').length})`,
-                    },
-                    {
-                      id: 'assistant',
-                      label: `个人助手 (${PLUGIN_MARKETPLACE_TEMPLATES.filter((t) => t.category === 'assistant').length})`,
-                    },
-                  ] as const
-                ).map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setPluginCategory(cat.id)}
-                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                      pluginCategory === cat.id
-                        ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                        : 'bg-black/[0.045] text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300 hover:bg-black/[0.08]'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Official Marketplace Templates */}
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {PLUGIN_MARKETPLACE_TEMPLATES.filter(
-                  (tpl) => pluginCategory === 'all' || tpl.category === pluginCategory,
-                ).map((tpl) => {
-                  const installed = userPlugins.find((p) => !p.deletedAt && p.id === tpl.id);
-                  return (
-                    <div
-                      key={tpl.id}
-                      className="flex flex-col justify-between rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025] p-3.5"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                              {tpl.name}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-400">
-                              <span>v{tpl.version || '1.0.0'}</span>
-                              <span>·</span>
-                              <span>{tpl.author || 'Forma Official'}</span>
-                              {tpl.slashCommands?.map((sc) => (
-                                <span
-                                  key={sc.cmd}
-                                  className="rounded bg-blue-500/10 px-1.5 py-0.2 font-mono text-blue-700 dark:text-sky-300"
-                                >
-                                  {sc.cmd}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                          <span className="shrink-0 rounded-md bg-black/[0.05] dark:bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
-                            iui:{tpl.widgetType}
-                          </span>
-                        </div>
-                        <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                          {tpl.description}
-                        </p>
-                      </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewPlugin({
-                              plugin: { ...tpl, enabled: true },
-                              sampleData: tpl.sampleData ?? { title: tpl.name },
-                            })
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] dark:border-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
-                        >
-                          <Eye className="h-3 w-3" />
-                          预览
-                        </button>
-                        {installed ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => onToggleUserPlugin(installed.id)}
-                              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
-                                installed.enabled
-                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-black/[0.06] text-zinc-500 dark:bg-white/[0.08]'
-                              }`}
-                            >
-                              {installed.enabled ? '已启用' : '已停用'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => exportPluginPackage(installed)}
-                              className="rounded-lg p-1 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
-                              title="导出 .forma-plugin.json"
-                            >
-                              <Share2 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteUserPlugin(installed.id)}
-                              className="ml-auto rounded-lg p-1 text-zinc-400 hover:text-rose-500 cursor-pointer"
-                              title="卸载"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onUpsertUserPlugin({ ...tpl, enabled: true })}
-                            className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1 text-[11px] font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
-                          >
-                            <Plus className="h-3 w-3" />
-                            一键安装启用
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Custom installed user plugins (non-template) */}
-              {userPlugins.filter(
-                (p) => !p.deletedAt && !PLUGIN_MARKETPLACE_TEMPLATES.some((t) => t.id === p.id),
-              ).length > 0 && (
-                <div className="space-y-2 pt-1">
-                  <div className="text-xs font-medium text-zinc-500">已安装的自定义 / 社区插件</div>
-                  {userPlugins
-                    .filter(
-                      (p) =>
-                        !p.deletedAt && !PLUGIN_MARKETPLACE_TEMPLATES.some((t) => t.id === p.id),
-                    )
-                    .map((p) => (
-                      <div
-                        key={p.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/[0.06] dark:border-white/[0.08] px-3.5 py-2.5 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                            {p.name}
-                          </span>
-                          <span className="ml-2 font-mono text-[11px] text-blue-600 dark:text-sky-400">
-                            iui:{p.widgetType}
-                          </span>
-                          {p.slashCommands?.map((sc) => (
-                            <span
-                              key={sc.cmd}
-                              className="ml-1.5 rounded bg-black/[0.05] dark:bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-zinc-500"
-                            >
-                              {sc.cmd}
-                            </span>
-                          ))}
-                          {p.tools && p.tools.length > 0 && (
-                            <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-300">
-                              <Terminal className="h-2.5 w-2.5" />
-                              {p.tools.length} Tool
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewPlugin({
-                                plugin: p,
-                                sampleData: p.sampleData ?? { title: p.name },
-                              })
-                            }
-                            className="rounded-lg p-1 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
-                            title="预览"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openPluginEditor(p)}
-                            className="rounded-lg p-1 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
-                            title="编辑"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => exportPluginPackage(p)}
-                            className="rounded-lg p-1 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
-                            title="导出 .forma-plugin.json"
-                          >
-                            <Share2 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onToggleUserPlugin(p.id)}
-                            className={`rounded-lg px-2.5 py-1 text-[11px] cursor-pointer ${
-                              p.enabled
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-black/[0.05] dark:bg-white/[0.08] text-zinc-500'
-                            }`}
-                          >
-                            {p.enabled ? '已启用' : '已停用'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteUserPlugin(p.id)}
-                            className="p-1 text-zinc-400 hover:text-rose-500 cursor-pointer"
-                            title="卸载"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              )}
-
-              {/* Inline Custom Plugin Creator / Editor */}
-              {showPluginCreator && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const cleanType = newPluginType.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-                    if (!cleanType || !newPluginName.trim()) return;
-                    let parsedSample: unknown = undefined;
-                    if (newPluginSampleJson.trim()) {
-                      try {
-                        parsedSample = JSON.parse(newPluginSampleJson);
-                      } catch {
-                        setPluginMsg({ ok: false, text: '示例数据 JSON 格式有误，请检查括号与引号。' });
-                        return;
-                      }
-                    }
-                    const cleanSlash = newPluginSlashCmd.trim();
-                    const slashCommands = cleanSlash
-                      ? [
-                          {
-                            cmd: cleanSlash.startsWith('/') ? cleanSlash : `/${cleanSlash}`,
-                            title: newPluginName.trim(),
-                            desc: newPluginDesc.trim() || `调用 iui:${cleanType}`,
-                            prefix:
-                              newPluginSlashPrefix.trim() ||
-                              `请用 ${newPluginName.trim()}（iui:${cleanType}）帮我处理：`,
-                          },
-                        ]
-                      : undefined;
-                    const cleanTool = newPluginToolName.trim().replace(/[^a-zA-Z0-9_-]/g, '');
-                    const tools = cleanTool
-                      ? [
-                          {
-                            name: cleanTool,
-                            description: newPluginToolDesc.trim() || `调用插件 ${newPluginName.trim()} 工具`,
-                            endpointUrl: newPluginToolUrl.trim() || undefined,
-                            method: 'GET' as const,
-                          },
-                        ]
-                      : undefined;
-
-                    onUpsertUserPlugin({
-                      id: editingPluginId || `user-plugin-${cleanType}-${Date.now().toString(36)}`,
-                      name: newPluginName.trim(),
-                      version: '1.0.0',
-                      author: 'Custom',
-                      category: 'custom',
-                      widgetType: cleanType,
-                      description: newPluginDesc.trim() || '自定义组件插件',
-                      enabled: true,
-                      promptInstruction:
-                        newPluginPrompt.trim() ||
-                        `Emit valid JSON for ${newPluginName.trim()} inside \`\`\`iui:${cleanType}`,
-                      templateHtml: newPluginHtml,
-                      sampleData: parsedSample,
-                      slashCommands,
-                      tools,
-                    });
-                    setPluginMsg({ ok: true, text: `插件「${newPluginName.trim()}」已保存并生效。` });
-                    setEditingPluginId(null);
-                    setShowPluginCreator(false);
-                  }}
-                  className="rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.02] p-4 space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                      {editingPluginId ? '编辑组件插件' : '创建新组件插件'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        let sample: unknown = { title: newPluginName || '预览' };
-                        try {
-                          if (newPluginSampleJson.trim()) sample = JSON.parse(newPluginSampleJson);
-                        } catch {
-                          // fallback
-                        }
-                        setPreviewPlugin({
-                          plugin: {
-                            id: editingPluginId || 'preview-draft',
-                            name: newPluginName || '草稿插件',
-                            widgetType: newPluginType || 'draft',
-                            description: newPluginDesc || '',
-                            enabled: true,
-                            promptInstruction: newPluginPrompt,
-                            templateHtml: newPluginHtml,
-                          },
-                          sampleData: sample,
-                        });
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] dark:border-white/[0.1] px-2.5 py-1 text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] cursor-pointer"
-                    >
-                      <Eye className="h-3 w-3" />
-                      实时预览草稿
-                    </button>
-                  </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <input
-                      type="text"
-                      required
-                      value={newPluginName}
-                      onChange={(e) => setNewPluginName(e.target.value)}
-                      placeholder="插件名称（如 单词词根拆解卡）"
-                      className={inputCls}
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={newPluginType}
-                      onChange={(e) => setNewPluginType(e.target.value)}
-                      placeholder="区块标识（英文，如 vocab-root）"
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-                  <input
-                    type="text"
-                    value={newPluginDesc}
-                    onChange={(e) => setNewPluginDesc(e.target.value)}
-                    placeholder="一句话描述用途"
-                    className={inputCls}
-                  />
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <input
-                      type="text"
-                      value={newPluginSlashCmd}
-                      onChange={(e) => setNewPluginSlashCmd(e.target.value)}
-                      placeholder="可选 / 斜杠指令（如 /mycard）"
-                      className={`${inputCls} font-mono text-xs`}
-                    />
-                    <input
-                      type="text"
-                      value={newPluginSlashPrefix}
-                      onChange={(e) => setNewPluginSlashPrefix(e.target.value)}
-                      placeholder="斜杠触发填充语（可选）"
-                      className={`${inputCls} text-xs`}
-                    />
-                  </div>
-                  <textarea
-                    rows={2}
-                    value={newPluginPrompt}
-                    onChange={(e) => setNewPluginPrompt(e.target.value)}
-                    placeholder="给大模型的 JSON 格式说明（Prompt Instruction）"
-                    className={`${inputCls} font-mono text-xs`}
-                  />
-                  <textarea
-                    rows={4}
-                    value={newPluginHtml}
-                    onChange={(e) => setNewPluginHtml(e.target.value)}
-                    placeholder="沙箱渲染 HTML 模板（可用 window.__FORMA_DATA__、window.__FORMA_STATE__、window.forma.saveState()、window.forma.ask()）"
-                    className={`${inputCls} font-mono text-xs`}
-                  />
-                  <textarea
-                    rows={3}
-                    value={newPluginSampleJson}
-                    onChange={(e) => setNewPluginSampleJson(e.target.value)}
-                    placeholder="示例预览 JSON（可选，用于点击「预览」即时测试）"
-                    className={`${inputCls} font-mono text-xs`}
-                  />
-                  <details className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] px-3 py-2">
-                    <summary className="cursor-pointer text-[11.5px] font-medium text-zinc-600 dark:text-zinc-300">
-                      高级：绑定声明式 Agent HTTP 工具（可选，供 AI 自主调用）
-                    </summary>
-                    <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
-                      <input
-                        type="text"
-                        value={newPluginToolName}
-                        onChange={(e) => setNewPluginToolName(e.target.value)}
-                        placeholder="工具名（如 lookup_dict）"
-                        className={`${inputCls} font-mono text-xs`}
-                      />
-                      <input
-                        type="text"
-                        value={newPluginToolDesc}
-                        onChange={(e) => setNewPluginToolDesc(e.target.value)}
-                        placeholder="工具用途描述"
-                        className={`${inputCls} text-xs`}
-                      />
-                      <input
-                        type="url"
-                        value={newPluginToolUrl}
-                        onChange={(e) => setNewPluginToolUrl(e.target.value)}
-                        placeholder="https://api.example.com/search"
-                        className={`${inputCls} font-mono text-xs`}
-                      />
-                    </div>
-                  </details>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 cursor-pointer"
-                    >
-                      {editingPluginId ? '更新插件' : '保存并立即启用插件'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingPluginId(null);
-                        setShowPluginCreator(false);
-                      }}
-                      className="rounded-xl px-3 py-2 text-xs text-zinc-500 cursor-pointer"
-                    >
-                      取消
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              <div className="border-t border-black/[0.06] dark:border-white/[0.07] pt-3">
-                <div className="mb-2 text-xs font-medium text-zinc-500">
-                  全部内置组件（12）与已启用插件
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {Object.keys(BUILTIN_WIDGET_SCHEMAS).map((name) => (
-                    <span
-                      key={name}
-                      className="rounded-full border border-black/[0.07] dark:border-white/[0.09] bg-[#FAFAF8] dark:bg-white/[0.03] px-3 py-1 font-mono text-[11px] text-zinc-700 dark:text-zinc-200"
-                    >
-                      iui:{name}
-                    </span>
-                  ))}
-                  {userPlugins
-                    .filter((p) => !p.deletedAt && p.enabled)
-                    .map((up) => (
-                      <span
-                        key={up.id}
-                        className="rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1 font-mono text-[11px] text-blue-700 dark:text-sky-300"
-                      >
-                        plugin:{up.widgetType}
-                      </span>
-                    ))}
-                </div>
-              </div>
-            </section>
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+            <PluginCenter
+              settings={settings}
+              pluginRegistry={pluginRegistry}
+              userPlugins={userPlugins}
+              pluginSettings={workspace.pluginSettings ?? {}}
+              pluginBridge={pluginBridge}
+              isDark={isDark}
+              onUpsertUserPlugin={onUpsertUserPlugin}
+              onToggleUserPlugin={onToggleUserPlugin}
+              onDeleteUserPlugin={onDeleteUserPlugin}
+              onUpdatePluginSetting={onUpdatePluginSetting}
+              onUpdatePluginSecret={onUpdatePluginSecret}
+            />
           </motion.div>
         )}
 
@@ -1856,63 +1157,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </motion.section>
         )}
-        {/* Live Plugin Sandbox Preview Modal (Portaled to document.body) */}
-        {typeof document !== 'undefined' &&
-          createPortal(
-            <AnimatePresence>
-              {previewPlugin && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  onClick={() => setPreviewPlugin(null)}
-                  className="fixed inset-0 z-[85] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
-                >
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.96, y: 10 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.96, y: 10 }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    onClick={(e) => e.stopPropagation()}
-                    className="w-full max-w-2xl max-h-[86vh] overflow-y-auto rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F6F6F3] dark:bg-[#0E1015] p-5 shadow-2xl"
-                  >
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                      <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                        实时沙箱预览：{previewPlugin.plugin.name}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewPlugin(null)}
-                        className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-                    <WidgetBlockRenderer
-                      segment={{
-                        kind: 'widget',
-                        id: `preview-${previewPlugin.plugin.id}`,
-                        widgetType: previewPlugin.plugin.widgetType,
-                        status: 'complete',
-                        raw: JSON.stringify(previewPlugin.sampleData),
-                        data: previewPlugin.sampleData,
-                        title: previewPlugin.plugin.name,
-                      }}
-                      userPlugins={[
-                        {
-                          ...previewPlugin.plugin,
-                          createdAt: '',
-                          updatedAt: '',
-                        },
-                      ]}
-                      isDark={isDark}
-                    />
-                  </motion.div>
-                </motion.div>
-              )}
-            </AnimatePresence>,
-            document.body,
-          )}
       </div>
     </div>
   );

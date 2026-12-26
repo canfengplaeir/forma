@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createEmptyWorkspace,
   createFlashcardRecord,
+  isCardDue,
   PluginRegistry,
+  resolvePluginEffectiveSettings,
+  retrieveKnowledgePassages,
   scheduleFlashcard,
   type AppSettings,
   type ChatMessage,
@@ -24,7 +27,7 @@ import { serverSyncPlugin } from '@forma/plugin-sync-server';
 import { gitSyncPlugin } from '@forma/plugin-sync-git';
 import { webdavSyncPlugin } from '@forma/plugin-sync-webdav';
 import { obsidianSyncPlugin } from '@forma/plugin-sync-obsidian';
-import type { RawFlashcardItem } from '@forma/ui-engine';
+import type { PluginBridgeHost, RawFlashcardItem } from '@forma/ui-engine';
 import {
   DEFAULT_SETTINGS,
   flushWorkspaceSave,
@@ -451,6 +454,43 @@ export function useAppStore() {
     [persistWorkspace, pushToast],
   );
 
+  const updatePluginSetting = useCallback(
+    (pluginId: string, key: string, value: string | number | boolean) => {
+      const now = new Date().toISOString();
+      persistWorkspace((prev) => {
+        const existing = prev.pluginSettings?.[pluginId];
+        return {
+          ...prev,
+          pluginSettings: {
+            ...(prev.pluginSettings ?? {}),
+            [pluginId]: {
+              pluginId,
+              values: { ...(existing?.values ?? {}), [key]: value },
+              updatedAt: now,
+            },
+          },
+        };
+      });
+    },
+    [persistWorkspace],
+  );
+
+  const updatePluginSecret = useCallback(
+    (pluginId: string, key: string, value: string) => {
+      updateSettings((prev) => ({
+        ...prev,
+        pluginSecrets: {
+          ...(prev.pluginSecrets ?? {}),
+          [pluginId]: {
+            ...(prev.pluginSecrets?.[pluginId] ?? {}),
+            [key]: value,
+          },
+        },
+      }));
+    },
+    [updateSettings],
+  );
+
   const addMemory = useCallback(
     (content: string, category: UserMemory['category']) => {
       const trimmed = content.trim();
@@ -655,6 +695,7 @@ export function useAppStore() {
             try {
               const result = await executeFormaAgentTool(tc.name, tc.args, {
                 workspace,
+                settings,
                 addMemory,
                 addFlashcardsBatch,
               });
@@ -1022,6 +1063,51 @@ export function useAppStore() {
     [persistWorkspace, pushToast],
   );
 
+  const pluginBridge = useMemo<PluginBridgeHost>(
+    () => ({
+      getPluginSettings: (pluginId) => {
+        const plugin = workspace.userPlugins?.[pluginId];
+        if (!plugin) return {};
+        // Never expose secret fields to untrusted iframe UIs; secrets stay in host declarative tools only
+        return resolvePluginEffectiveSettings(
+          plugin,
+          workspace.pluginSettings?.[pluginId]?.values,
+          undefined,
+          false,
+        );
+      },
+      notify: (msg, tone = 'info') => pushToast(msg, tone),
+      addFlashcards: (deck, cards) => addFlashcardsBatch(deck, cards),
+      saveMemory: (content, category) => addMemory(content, category),
+      searchKnowledge: (query, topK = 4) =>
+        retrieveKnowledgePassages(query, Object.values(workspace.knowledgeDocs ?? {}), topK).map(
+          (h) => ({ docTitle: h.docTitle, excerpt: h.excerpt, score: h.score }),
+        ),
+      getStudySummary: () => {
+        const cards = Object.values(workspace.flashcards).filter((c) => !c.deletedAt);
+        return {
+          dueFlashcards: cards.filter((c) => isCardDue(c)).length,
+          totalFlashcards: cards.length,
+          unmasteredErrors: Object.values(workspace.errorNotes).filter(
+            (e) => !e.deletedAt && !e.mastered,
+          ).length,
+          knowledgeDocs: Object.values(workspace.knowledgeDocs ?? {}).filter((d) => !d.deletedAt)
+            .length,
+        };
+      },
+    }),
+    [
+      addFlashcardsBatch,
+      addMemory,
+      pushToast,
+      workspace.errorNotes,
+      workspace.flashcards,
+      workspace.knowledgeDocs,
+      workspace.pluginSettings,
+      workspace.userPlugins,
+    ],
+  );
+
   return {
     hydrated,
     workspace,
@@ -1058,6 +1144,9 @@ export function useAppStore() {
     upsertUserPlugin,
     toggleUserPlugin,
     deleteUserPlugin,
+    updatePluginSetting,
+    updatePluginSecret,
+    pluginBridge,
     sendMessage,
     regenerateLastAssistant,
     editAndResendMessage,

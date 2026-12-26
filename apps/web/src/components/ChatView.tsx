@@ -51,6 +51,7 @@ import {
 import {
   IntelligentRenderer,
   WidgetBlockRenderer,
+  type PluginBridgeHost,
   type RawFlashcardItem,
 } from '@forma/ui-engine';
 import { parseStudyFile } from '../services/fileParser.js';
@@ -64,6 +65,7 @@ interface ChatViewProps {
   knowledgeDocCount: number;
   pluginRegistry: PluginRegistry;
   userPlugins: UserComponentPlugin[];
+  pluginBridge?: PluginBridgeHost;
   isStreaming: boolean;
   isDark: boolean;
   onUpdateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
@@ -243,6 +245,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   knowledgeDocCount,
   pluginRegistry,
   userPlugins,
+  pluginBridge,
   isStreaming,
   isDark,
   onUpdateSettings,
@@ -944,6 +947,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             onFlashcardRate={onFlashcardRate}
                             onPomodoroComplete={onPomodoroComplete}
                             onAskFollowUp={(prompt) => onSendMessage(prompt)}
+                            pluginBridge={pluginBridge}
                           />
                         ) : isLastAssistant && isStreaming ? (
                           <div className="space-y-2.5 py-2">
@@ -1408,6 +1412,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 onFlashcardRate={onFlashcardRate}
                 onPomodoroComplete={onPomodoroComplete}
                 onAskFollowUp={(prompt) => onSendMessage(prompt)}
+                pluginBridge={pluginBridge}
               />
             </div>
           </motion.aside>

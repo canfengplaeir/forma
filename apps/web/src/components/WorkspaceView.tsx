@@ -14,7 +14,11 @@ import {
   type WidgetSegment,
   type WidgetState,
 } from '@forma/core';
-import { WidgetBlockRenderer, type RawFlashcardItem } from '@forma/ui-engine';
+import {
+  WidgetBlockRenderer,
+  type PluginBridgeHost,
+  type RawFlashcardItem,
+} from '@forma/ui-engine';
 
 interface WorkspaceViewProps {
   conversations: Conversation[];
@@ -22,6 +26,7 @@ interface WorkspaceViewProps {
   widgetStates: Record<string, WidgetState>;
   memories: UserMemory[];
   userPlugins: UserComponentPlugin[];
+  pluginBridge?: PluginBridgeHost;
   isDark: boolean;
   onWidgetStateChange: (widgetId: string, state: WidgetState) => void;
   onUnpin: (pw: PinnedWidget) => void;
@@ -61,6 +66,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   widgetStates,
   memories,
   userPlugins,
+  pluginBridge,
   isDark,
   onWidgetStateChange,
   onUnpin,
@@ -284,6 +290,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       onQuizMistake={onQuizMistake}
                       onFlashcardRate={onFlashcardRate}
                       onAskFollowUp={onAskFollowUp}
+                      pluginBridge={pluginBridge}
                     />
                   </div>
                 );

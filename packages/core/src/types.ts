@@ -220,6 +220,26 @@ export interface KnowledgeDoc {
   deletedAt?: string;
 }
 
+export type PluginPermission =
+  | 'ui:widget'
+  | 'workspace:read'
+  | 'workspace:write'
+  | 'ai:ask'
+  | 'network:fetch'
+  | 'notifications'
+  | 'clipboard';
+
+export interface PluginSettingField {
+  key: string;
+  label: string;
+  type: 'string' | 'secret' | 'number' | 'boolean' | 'select';
+  description?: string;
+  placeholder?: string;
+  defaultValue?: string | number | boolean;
+  required?: boolean;
+  options?: Array<{ label: string; value: string }>;
+}
+
 export interface PluginSlashCommand {
   /** e.g. "/cornell" */
   cmd: string;
@@ -228,37 +248,72 @@ export interface PluginSlashCommand {
   prefix: string;
 }
 
+export interface PluginPaletteCommand {
+  id: string;
+  label: string;
+  hint?: string;
+  /** Prompt dispatched directly into chat when selected in Ctrl+K */
+  prompt: string;
+}
+
 export interface PluginDeclarativeTool {
   name: string;
   description: string;
-  /** Optional HTTP endpoint called when the LLM invokes this tool (GET or POST) */
+  /** Optional HTTP endpoint called when the LLM invokes this tool (supports {{arg}} & {{settings.key}}) */
   endpointUrl?: string;
   method?: 'GET' | 'POST';
+  /** Optional HTTP headers (supports {{settings.key}} interpolation, e.g. Authorization: Bearer {{settings.apiKey}}) */
+  headers?: Record<string, string>;
+  /** Optional JSON body template for POST requests (supports {{arg}} & {{settings.key}}) */
+  bodyTemplate?: string;
+  /** Optional dot-path (e.g. "0.meanings" or "data.items") to extract concise JSON for the LLM */
+  responsePath?: string;
+  /** Optional allowlist of hostnames (e.g. ["api.dictionaryapi.dev", "wikipedia.org"]) */
+  allowedDomains?: string[];
   parametersSchema?: Record<string, unknown>;
 }
 
+export interface PluginSettingsRecord {
+  pluginId: string;
+  values: Record<string, string | number | boolean>;
+  updatedAt: string;
+}
+
 /**
- * User-installed / community-authored Intelligent UI plugin package (`.forma-plugin.json`).
- * Bundles a stateful sandboxed UI widget (`window.forma.saveState` / `window.forma.ask`),
- * optional `/` slash commands, and optional declarative agent tools.
+ * User-installed / community-authored Forma Plugin package (`.forma-plugin.json`, Manifest v1/v2).
+ * Supports 6 extension points: stateful sandboxed UI widgets, typed settings, `/` slash commands,
+ * `Ctrl+K` palette actions, declarative HTTP Agent Tools, and system prompt directives.
  */
 export interface UserComponentPlugin {
   id: string;
+  manifestVersion?: 1 | 2;
   name: string;
   version?: string;
   author?: string;
-  category?: 'learning' | 'assistant' | 'tool' | 'custom';
+  homepage?: string;
+  license?: string;
+  tags?: string[];
+  category?: 'learning' | 'assistant' | 'tool' | 'workflow' | 'custom';
+  /** Widget fence name (`iui:<widgetType>`). Empty string allowed for headless tool/workflow plugins. */
   widgetType: string;
   description: string;
   enabled: boolean;
   /** Schema & usage instruction appended to LLM system prompt */
   promptInstruction: string;
-  /** Self-contained HTML/CSS/JS template reading `window.__FORMA_DATA__` & `window.__FORMA_STATE__` */
+  /** Optional additional prompt rules for headless tool / workflow plugins */
+  systemPromptSnippet?: string;
+  /** Self-contained HTML/CSS/JS template reading `window.__FORMA_DATA__`, `window.__FORMA_STATE__`, `window.forma.*` */
   templateHtml: string;
   /** Sample JSON used by Plugin Center's live interactive preview */
   sampleData?: unknown;
+  /** Declared runtime permissions shown to users and enforced by host bridge */
+  permissions?: PluginPermission[];
+  /** Auto-rendered settings schema; non-secret values sync across devices, secret fields stay local */
+  settingsSchema?: PluginSettingField[];
   /** Optional slash commands automatically injected into Chat Composer's `/` menu */
   slashCommands?: PluginSlashCommand[];
+  /** Optional commands injected into `Ctrl+K` Global Command Palette */
+  paletteCommands?: PluginPaletteCommand[];
   /** Optional declarative tools exposed to Agent Tool Calling */
   tools?: PluginDeclarativeTool[];
   createdAt: string;
@@ -277,6 +332,7 @@ export interface WorkspaceSnapshot {
   memories: Record<string, UserMemory>;
   knowledgeDocs?: Record<string, KnowledgeDoc>;
   userPlugins?: Record<string, UserComponentPlugin>;
+  pluginSettings?: Record<string, PluginSettingsRecord>;
 }
 
 export type ReasoningEffort = 'none' | 'low' | 'high' | 'max';
@@ -352,6 +408,8 @@ export interface AppSettings {
   autoSync: AutoSyncConfig;
   useKnowledgeInChat: boolean;
   enableAgentTools: boolean;
+  /** Device-local secret fields for plugins (`pluginId -> fieldKey -> value`), never synced to Git/WebDAV */
+  pluginSecrets?: Record<string, Record<string, string>>;
 }
 
 export function createEmptyWorkspace(): WorkspaceSnapshot {
@@ -366,5 +424,6 @@ export function createEmptyWorkspace(): WorkspaceSnapshot {
     memories: {},
     knowledgeDocs: {},
     userPlugins: {},
+    pluginSettings: {},
   };
 }

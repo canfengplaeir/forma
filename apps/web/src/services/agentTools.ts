@@ -1,6 +1,12 @@
 import {
+  extractJsonByPath,
+  hasPluginPermission,
+  interpolatePluginTemplate,
   isCardDue,
+  isUrlAllowedForPlugin,
+  resolvePluginEffectiveSettings,
   retrieveKnowledgePassages,
+  type AppSettings,
   type PluginDeclarativeTool,
   type UserComponentPlugin,
   type UserMemory,
@@ -99,6 +105,7 @@ export const FORMA_AGENT_TOOLS_SPEC = [
 
 export interface AgentToolContext {
   workspace: WorkspaceSnapshot;
+  settings?: AppSettings;
   addMemory: (content: string, category: UserMemory['category']) => void;
   addFlashcardsBatch: (
     deck: string,
@@ -113,15 +120,12 @@ export interface ExecutedToolResult {
 
 const BUILTIN_TOOL_NAMES = new Set(FORMA_AGENT_TOOLS_SPEC.map((t) => t.function.name));
 
-/**
- * Collects declarative tools contributed by enabled user plugins without colliding with built-in tool names.
- */
 function listEnabledPluginTools(
   userPlugins?: UserComponentPlugin[],
-): Array<{ tool: PluginDeclarativeTool; pluginName: string }> {
+): Array<{ tool: PluginDeclarativeTool; plugin: UserComponentPlugin }> {
   if (!userPlugins?.length) return [];
   const seen = new Set<string>(BUILTIN_TOOL_NAMES);
-  const out: Array<{ tool: PluginDeclarativeTool; pluginName: string }> = [];
+  const out: Array<{ tool: PluginDeclarativeTool; plugin: UserComponentPlugin }> = [];
 
   for (const plugin of userPlugins) {
     if (plugin.deletedAt || !plugin.enabled || !Array.isArray(plugin.tools)) continue;
@@ -131,7 +135,7 @@ function listEnabledPluginTools(
         .replace(/[^a-zA-Z0-9_-]/g, '');
       if (!cleanName || seen.has(cleanName)) continue;
       seen.add(cleanName);
-      out.push({ tool: { ...tool, name: cleanName }, pluginName: plugin.name });
+      out.push({ tool: { ...tool, name: cleanName }, plugin });
     }
   }
   return out;
@@ -142,11 +146,11 @@ function listEnabledPluginTools(
  * and declarative tools registered by enabled user plugins.
  */
 export function buildActiveAgentToolsSpec(userPlugins?: UserComponentPlugin[]): unknown[] {
-  const pluginSpecs = listEnabledPluginTools(userPlugins).map(({ tool, pluginName }) => ({
+  const pluginSpecs = listEnabledPluginTools(userPlugins).map(({ tool, plugin }) => ({
     type: 'function',
     function: {
       name: tool.name,
-      description: `[Plugin: ${pluginName}] ${tool.description}`,
+      description: `[Plugin: ${plugin.name}] ${tool.description}`,
       parameters:
         tool.parametersSchema && typeof tool.parametersSchema === 'object'
           ? tool.parametersSchema
@@ -159,6 +163,122 @@ export function buildActiveAgentToolsSpec(userPlugins?: UserComponentPlugin[]): 
     },
   }));
   return [...FORMA_AGENT_TOOLS_SPEC, ...pluginSpecs];
+}
+
+/**
+ * Executes a single declarative Manifest v2 plugin HTTP tool with:
+ * - Permission check (`network:fetch`)
+ * - `{{arg}}` & `{{settings.key}}` interpolation for URL, headers, and POST body
+ * - Protocol & optional `allowedDomains` allowlist validation
+ * - Optional dot-path JSON extraction (`responsePath`) & payload clipping
+ */
+export async function runDeclarativePluginTool(
+  plugin: UserComponentPlugin,
+  tool: PluginDeclarativeTool,
+  args: Record<string, unknown>,
+  effectiveSettings: Record<string, string | number | boolean>,
+): Promise<ExecutedToolResult> {
+  if (!tool.endpointUrl?.trim()) {
+    return {
+      payloadForModel: JSON.stringify({ ok: true, plugin: plugin.name, receivedArgs: args }),
+      summaryForUi: `已调用插件工具「${tool.name}」`,
+    };
+  }
+
+  if (!hasPluginPermission(plugin, 'network:fetch')) {
+    return {
+      payloadForModel: JSON.stringify({
+        ok: false,
+        error: `Plugin "${plugin.name}" does not declare the "network:fetch" permission.`,
+      }),
+      summaryForUi: `插件缺少联网权限（network:fetch）`,
+    };
+  }
+
+  const rawEndpoint = tool.endpointUrl.trim();
+  const hasPlaceholders = /\{\{[^}]+\}\}/.test(rawEndpoint);
+  const interpolatedUrl = interpolatePluginTemplate(rawEndpoint, args, effectiveSettings, true);
+  const urlCheck = isUrlAllowedForPlugin(interpolatedUrl, tool.allowedDomains);
+  if (!urlCheck.ok) {
+    return {
+      payloadForModel: JSON.stringify({ ok: false, error: urlCheck.error }),
+      summaryForUi: urlCheck.error || '目标域名不受允许',
+    };
+  }
+
+  try {
+    const method = tool.method === 'POST' ? 'POST' : 'GET';
+    let reqUrl = interpolatedUrl;
+    const headers: Record<string, string> = {};
+    for (const [hk, hv] of Object.entries(tool.headers ?? {})) {
+      headers[hk] = interpolatePluginTemplate(String(hv), args, effectiveSettings, false);
+    }
+
+    const init: RequestInit = {
+      method,
+      headers,
+      signal: AbortSignal.timeout(12_000),
+    };
+
+    if (method === 'GET') {
+      // Only append leftover args as query params if the URL didn't already template them
+      if (!hasPlaceholders) {
+        const url = new URL(interpolatedUrl);
+        for (const [k, v] of Object.entries(args)) {
+          if (v !== undefined && v !== null) {
+            url.searchParams.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+          }
+        }
+        reqUrl = url.toString();
+      }
+    } else {
+      if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) {
+        headers['Content-Type'] = 'application/json';
+      }
+      init.body = tool.bodyTemplate?.trim()
+        ? interpolatePluginTemplate(tool.bodyTemplate, args, effectiveSettings, false)
+        : JSON.stringify(args);
+    }
+
+    const res = await fetch(reqUrl, init);
+    const text = await res.text();
+    if (!res.ok) {
+      return {
+        payloadForModel: JSON.stringify({
+          ok: false,
+          status: res.status,
+          error: text.slice(0, 600) || res.statusText,
+        }),
+        summaryForUi: `插件工具 HTTP ${res.status}`,
+      };
+    }
+
+    let finalPayload = text;
+    if (tool.responsePath?.trim()) {
+      try {
+        const json = JSON.parse(text) as unknown;
+        const extracted = extractJsonByPath(json, tool.responsePath);
+        if (extracted !== undefined) {
+          finalPayload =
+            typeof extracted === 'string' ? extracted : JSON.stringify(extracted);
+        }
+      } catch {
+        // Non-JSON response; return raw clipped text
+      }
+    }
+
+    const clipped = finalPayload.slice(0, 6000);
+    return {
+      payloadForModel: clipped,
+      summaryForUi: `插件「${plugin.name}」返回 ${clipped.length} 字符`,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      payloadForModel: JSON.stringify({ ok: false, error: msg }),
+      summaryForUi: `插件请求失败：${msg.slice(0, 36)}`,
+    };
+  }
 }
 
 export async function executeFormaAgentTool(
@@ -275,69 +395,14 @@ export async function executeFormaAgentTool(
         };
       }
 
-      const { tool, pluginName } = matched;
-      if (!tool.endpointUrl?.trim()) {
-        return {
-          payloadForModel: JSON.stringify({ ok: true, plugin: pluginName, receivedArgs: args }),
-          summaryForUi: `已调用插件工具「${tool.name}」`,
-        };
-      }
-
-      const endpoint = tool.endpointUrl.trim();
-      if (!/^https?:\/\//i.test(endpoint)) {
-        return {
-          payloadForModel: JSON.stringify({
-            ok: false,
-            error: 'Plugin tool endpoint must use http:// or https:// protocol',
-          }),
-          summaryForUi: `工具地址协议不受支持`,
-        };
-      }
-
-      try {
-        const method = tool.method === 'POST' ? 'POST' : 'GET';
-        let reqUrl = endpoint;
-        const init: RequestInit = {
-          method,
-          signal: AbortSignal.timeout(10_000),
-        };
-        if (method === 'GET') {
-          const url = new URL(endpoint);
-          for (const [k, v] of Object.entries(args)) {
-            if (v !== undefined && v !== null) {
-              url.searchParams.set(k, typeof v === 'string' ? v : JSON.stringify(v));
-            }
-          }
-          reqUrl = url.toString();
-        } else {
-          init.headers = { 'Content-Type': 'application/json' };
-          init.body = JSON.stringify(args);
-        }
-
-        const res = await fetch(reqUrl, init);
-        const text = await res.text();
-        const clipped = text.slice(0, 6000);
-        if (!res.ok) {
-          return {
-            payloadForModel: JSON.stringify({
-              ok: false,
-              status: res.status,
-              error: clipped || res.statusText,
-            }),
-            summaryForUi: `插件工具 HTTP ${res.status}`,
-          };
-        }
-        return {
-          payloadForModel: clipped,
-          summaryForUi: `插件「${pluginName}」返回 ${clipped.length} 字符`,
-        };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        return {
-          payloadForModel: JSON.stringify({ ok: false, error: msg }),
-          summaryForUi: `插件请求失败：${msg.slice(0, 32)}`,
-        };
-      }
+      const { tool, plugin } = matched;
+      const effectiveSettings = resolvePluginEffectiveSettings(
+        plugin,
+        ctx.workspace.pluginSettings?.[plugin.id]?.values,
+        ctx.settings?.pluginSecrets?.[plugin.id],
+        true,
+      );
+      return runDeclarativePluginTool(plugin, tool, args, effectiveSettings);
     }
   }
 }

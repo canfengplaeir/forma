@@ -662,6 +662,7 @@ export const App: React.FC = () => {
         knowledgeDocs={activeKnowledgeDocs}
         errorNotes={activeErrorNotes}
         memories={activeMemories}
+        userPlugins={activeUserPlugins}
         isDark={isDark}
         thinkingEnabled={store.settings.provider.thinkingEnabled}
         onNewChat={store.startNewConversation}
@@ -681,6 +682,7 @@ export const App: React.FC = () => {
           }))
         }
         onQuickSync={handleQuickSync}
+        onRunPluginPrompt={(prompt) => void store.sendMessage(prompt)}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -797,6 +799,7 @@ export const App: React.FC = () => {
                   knowledgeDocCount={activeKnowledgeDocs.length}
                   pluginRegistry={formaPluginRegistry}
                   userPlugins={activeUserPlugins}
+                  pluginBridge={store.pluginBridge}
                   isStreaming={store.isStreaming}
                   isDark={isDark}
                   onUpdateSettings={store.updateSettings}
@@ -829,6 +832,7 @@ export const App: React.FC = () => {
                   widgetStates={store.workspace.widgetStates}
                   memories={Object.values(store.workspace.memories)}
                   userPlugins={activeUserPlugins}
+                  pluginBridge={store.pluginBridge}
                   isDark={isDark}
                   onWidgetStateChange={store.updateWidgetState}
                   onUnpin={(pw) =>
@@ -876,6 +880,7 @@ export const App: React.FC = () => {
                   workspace={store.workspace}
                   pluginRegistry={formaPluginRegistry}
                   userPlugins={activeUserPlugins}
+                  pluginBridge={store.pluginBridge}
                   isDark={isDark}
                   canInstallPwa={Boolean(deferredInstallPrompt)}
                   onInstallPwa={() => void triggerPwaInstall()}
@@ -885,6 +890,8 @@ export const App: React.FC = () => {
                   onUpsertUserPlugin={store.upsertUserPlugin}
                   onToggleUserPlugin={store.toggleUserPlugin}
                   onDeleteUserPlugin={store.deleteUserPlugin}
+                  onUpdatePluginSetting={store.updatePluginSetting}
+                  onUpdatePluginSecret={store.updatePluginSecret}
                   onImportJson={store.importWorkspaceJson}
                 />
               )}

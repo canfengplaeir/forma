@@ -2,13 +2,18 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Code2, Copy, Maximize2, RotateCcw, Sparkles, X } from 'lucide-react';
-import type { SandboxWidgetData } from '@forma/core';
+import { hasPluginPermission, type PluginPermission, type SandboxWidgetData, type UserMemory } from '@forma/core';
+import type { PluginBridgeHost } from '../types.js';
 import { WidgetShell } from './WidgetShell.js';
 
 interface Props {
   widgetId: string;
   data: Partial<SandboxWidgetData>;
   initialState?: Record<string, unknown>;
+  pluginSettings?: Record<string, string | number | boolean>;
+  pluginPermissions?: PluginPermission[];
+  pluginManifestVersion?: 1 | 2;
+  pluginBridge?: PluginBridgeHost;
   streaming?: boolean;
   pinned?: boolean;
   isDark?: boolean;
@@ -25,28 +30,78 @@ function buildSandboxedDocument(
   widgetId: string,
   isDark: boolean,
   initialState?: Record<string, unknown>,
+  pluginSettings?: Record<string, string | number | boolean>,
 ): string {
   const themeVars = isDark
-    ? `:root { --bg: #16181d; --surface: #1e2129; --fg: #f4f4f5; --muted: #9ca3af; --border: rgba(255,255,255,0.1); --accent: #38bdf8; color-scheme: dark; }`
-    : `:root { --bg: #ffffff; --surface: #f7f7f5; --fg: #18181b; --muted: #71717a; --border: rgba(15,23,42,0.09); --accent: #2563eb; color-scheme: light; }`;
+    ? `:root { --bg: #14161d; --surface: #1c1f28; --fg: #f4f4f5; --muted: #9ca3af; --border: rgba(255,255,255,0.1); --accent: #38bdf8; color-scheme: dark; }`
+    : `:root { --bg: #ffffff; --surface: #f7f6f2; --fg: #18181b; --muted: #71717a; --border: rgba(15,23,42,0.09); --accent: #2563eb; color-scheme: light; }`;
 
   const safeStateJson = JSON.stringify(initialState ?? {}).replace(/<\/script>/gi, '<\\/script>');
+  const safeSettingsJson = JSON.stringify(pluginSettings ?? {}).replace(/<\/script>/gi, '<\\/script>');
   const bridgeHead = `
 <meta http-equiv="Content-Security-Policy" content="${STRICT_CSP}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script>
 window.__FORMA_STATE__ = ${safeStateJson};
-window.forma = {
-  saveState: function(data) {
-    window.__FORMA_STATE__ = data;
-    window.parent.postMessage({ type: 'forma:plugin-state', widgetId: ${JSON.stringify(widgetId)}, data: data }, '*');
-  },
-  ask: function(prompt) {
-    if (typeof prompt === 'string' && prompt.trim()) {
-      window.parent.postMessage({ type: 'forma:plugin-ask', widgetId: ${JSON.stringify(widgetId)}, prompt: prompt }, '*');
+window.__FORMA_SETTINGS__ = ${safeSettingsJson};
+(function() {
+  var WIDGET_ID = ${JSON.stringify(widgetId)};
+  var pending = Object.create(null);
+  var seq = 0;
+  window.addEventListener('message', function(ev) {
+    var m = ev.data;
+    if (!m || m.type !== 'forma:rpc-response' || !m.requestId) return;
+    var cb = pending[m.requestId];
+    if (cb) {
+      delete pending[m.requestId];
+      cb(m.result);
     }
+  });
+  function rpc(method, payload) {
+    return new Promise(function(resolve) {
+      var reqId = 'rpc_' + (++seq) + '_' + Date.now();
+      pending[reqId] = resolve;
+      window.parent.postMessage({ type: 'forma:plugin-rpc', widgetId: WIDGET_ID, requestId: reqId, method: method, payload: payload }, '*');
+      setTimeout(function() {
+        if (pending[reqId]) {
+          delete pending[reqId];
+          resolve({ ok: false, error: 'RPC timeout' });
+        }
+      }, 6000);
+    });
   }
-};
+  window.forma = {
+    sdkVersion: 2,
+    getSettings: function() { return window.__FORMA_SETTINGS__ || {}; },
+    saveState: function(data) {
+      window.__FORMA_STATE__ = data;
+      window.parent.postMessage({ type: 'forma:plugin-state', widgetId: WIDGET_ID, data: data }, '*');
+    },
+    ask: function(prompt) {
+      if (typeof prompt === 'string' && prompt.trim()) {
+        window.parent.postMessage({ type: 'forma:plugin-ask', widgetId: WIDGET_ID, prompt: prompt }, '*');
+      }
+    },
+    notify: function(message, tone) {
+      return rpc('notify', { message: String(message || ''), tone: tone || 'info' });
+    },
+    copy: function(text) {
+      return rpc('copy', { text: String(text || '') });
+    },
+    addFlashcards: function(deck, cards) {
+      return rpc('addFlashcards', { deck: String(deck || '插件卡组'), cards: Array.isArray(cards) ? cards : [] });
+    },
+    saveMemory: function(content, category) {
+      return rpc('saveMemory', { content: String(content || ''), category: category || 'fact' });
+    },
+    searchKnowledge: function(query, topK) {
+      return rpc('searchKnowledge', { query: String(query || ''), topK: Number(topK) || 4 });
+    },
+    getStudySummary: function() {
+      return rpc('getStudySummary', {});
+    }
+  };
+})();
 </script>
 <style>
 ${themeVars}
@@ -101,6 +156,10 @@ export const SandboxWidget: React.FC<Props> = ({
   widgetId,
   data,
   initialState,
+  pluginSettings,
+  pluginPermissions,
+  pluginManifestVersion,
+  pluginBridge,
   streaming,
   pinned,
   isDark = false,
@@ -117,9 +176,16 @@ export const SandboxWidget: React.FC<Props> = ({
   const fsIframeRef = useRef<HTMLIFrameElement>(null);
   const initialStateRef = useRef(initialState);
   initialStateRef.current = initialState;
+  const settingsKey = JSON.stringify(pluginSettings ?? {});
 
   useEffect(() => {
-    const onMessage = (ev: MessageEvent) => {
+    const can = (perm: PluginPermission) =>
+      hasPluginPermission(
+        { permissions: pluginPermissions, manifestVersion: pluginManifestVersion },
+        perm,
+      );
+
+    const onMessage = async (ev: MessageEvent) => {
       const fromMain = ev.source === iframeRef.current?.contentWindow;
       const fromFs = ev.source === fsIframeRef.current?.contentWindow;
       if (!fromMain && !fromFs) return;
@@ -132,12 +198,82 @@ export const SandboxWidget: React.FC<Props> = ({
       } else if (msg.type === 'forma:plugin-state' && msg.data && typeof msg.data === 'object') {
         onPluginStateSave?.(msg.data as Record<string, unknown>);
       } else if (msg.type === 'forma:plugin-ask' && typeof msg.prompt === 'string') {
-        onAskFollowUp?.(msg.prompt);
+        if (can('ai:ask')) onAskFollowUp?.(msg.prompt);
+      } else if (msg.type === 'forma:plugin-rpc' && typeof msg.requestId === 'string') {
+        const reply = (result: Record<string, unknown>) => {
+          (ev.source as Window | null)?.postMessage(
+            { type: 'forma:rpc-response', requestId: msg.requestId, result },
+            '*',
+          );
+        };
+        const payload = (msg.payload ?? {}) as Record<string, unknown>;
+        switch (msg.method) {
+          case 'notify': {
+            if (!can('notifications')) return reply({ ok: false, error: 'Missing permission: notifications' });
+            const tone =
+              payload.tone === 'success' || payload.tone === 'error' ? payload.tone : 'info';
+            pluginBridge?.notify?.(String(payload.message ?? ''), tone);
+            return reply({ ok: true });
+          }
+          case 'copy': {
+            if (!can('clipboard')) return reply({ ok: false, error: 'Missing permission: clipboard' });
+            try {
+              await navigator.clipboard.writeText(String(payload.text ?? ''));
+              pluginBridge?.notify?.('已复制到剪贴板', 'success');
+              return reply({ ok: true });
+            } catch {
+              return reply({ ok: false, error: 'Clipboard write blocked' });
+            }
+          }
+          case 'addFlashcards': {
+            if (!can('workspace:write')) return reply({ ok: false, error: 'Missing permission: workspace:write' });
+            const deck = String(payload.deck ?? '插件卡组').trim() || '插件卡组';
+            const rawCards = Array.isArray(payload.cards) ? payload.cards : [];
+            const cards = rawCards
+              .filter((c): c is { front: string; back: string; hint?: string } =>
+                Boolean(c && typeof c === 'object' && 'front' in c && 'back' in c),
+              )
+              .map((c) => ({
+                front: String(c.front),
+                back: String(c.back),
+                hint: c.hint ? String(c.hint) : undefined,
+              }));
+            const added = pluginBridge?.addFlashcards?.(deck, cards) ?? 0;
+            return reply({ ok: true, added });
+          }
+          case 'saveMemory': {
+            if (!can('workspace:write')) return reply({ ok: false, error: 'Missing permission: workspace:write' });
+            const content = String(payload.content ?? '').trim();
+            const validCats = new Set(['preference', 'learning', 'goal', 'fact']);
+            const cat = validCats.has(String(payload.category))
+              ? (String(payload.category) as UserMemory['category'])
+              : 'fact';
+            if (!content) return reply({ ok: false, error: 'Empty memory content' });
+            pluginBridge?.saveMemory?.(content, cat);
+            return reply({ ok: true });
+          }
+          case 'searchKnowledge': {
+            if (!can('workspace:read')) return reply({ ok: false, error: 'Missing permission: workspace:read' });
+            const hits =
+              pluginBridge?.searchKnowledge?.(
+                String(payload.query ?? ''),
+                Math.min(6, Math.max(1, Number(payload.topK) || 4)),
+              ) ?? [];
+            return reply({ ok: true, hits });
+          }
+          case 'getStudySummary': {
+            if (!can('workspace:read')) return reply({ ok: false, error: 'Missing permission: workspace:read' });
+            const summary = pluginBridge?.getStudySummary?.() ?? null;
+            return reply({ ok: true, summary });
+          }
+          default:
+            return reply({ ok: false, error: `Unknown RPC method: ${String(msg.method)}` });
+        }
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [widgetId, onPluginStateSave, onAskFollowUp]);
+  }, [widgetId, pluginPermissions, pluginManifestVersion, pluginBridge, onPluginStateSave, onAskFollowUp]);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -150,8 +286,15 @@ export const SandboxWidget: React.FC<Props> = ({
 
   const srcDoc = useMemo(() => {
     if (streaming || !data.html) return '';
-    return buildSandboxedDocument(data.html, widgetId, isDark, initialStateRef.current);
-  }, [data.html, widgetId, isDark, streaming, reloadNonce]);
+    return buildSandboxedDocument(
+      data.html,
+      widgetId,
+      isDark,
+      initialStateRef.current,
+      pluginSettings,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.html, widgetId, isDark, streaming, reloadNonce, settingsKey]);
 
   const handleCopyCode = async () => {
     if (!data.html) return;
