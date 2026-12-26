@@ -12,6 +12,7 @@ export type BuiltInWidgetType =
   | 'habit'
   | 'diagram'
   | 'code-lab'
+  | 'math-plot'
   | 'sandbox';
 
 export type WidgetType = BuiltInWidgetType | (string & {});
@@ -288,6 +289,27 @@ export interface StudyActivityDay {
   updatedAt: string;
 }
 
+export interface PromptTemplate {
+  id: string;
+  title: string;
+  category: string;
+  prompt: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+}
+
+export interface ProviderProfile {
+  id: string;
+  name: string;
+  providerId: 'deepseek' | 'openai-compatible';
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  thinkingEnabled: boolean;
+  reasoningEffort: ReasoningEffort;
+}
+
 export interface PluginThemeSpec {
   name: string;
   tagline?: string;
@@ -395,6 +417,7 @@ export interface WorkspaceSnapshot {
   pluginSettings?: Record<string, PluginSettingsRecord>;
   mcpServers?: Record<string, McpServerConfig>;
   studyActivity?: Record<string, StudyActivityDay>;
+  promptTemplates?: Record<string, PromptTemplate>;
 }
 
 export type ReasoningEffort = 'none' | 'low' | 'high' | 'max';
@@ -476,6 +499,9 @@ export interface AppSettings {
   pluginSecrets?: Record<string, Record<string, string>>;
   /** Device-local Bearer tokens for MCP servers (`mcpServerId -> token`), never synced */
   mcpSecrets?: Record<string, string>;
+  /** Saved local multi-provider API profiles (keys stay local, never synced) */
+  providerProfiles?: ProviderProfile[];
+  activeProviderProfileId?: string;
 }
 
 export function createEmptyWorkspace(): WorkspaceSnapshot {
@@ -493,5 +519,6 @@ export function createEmptyWorkspace(): WorkspaceSnapshot {
     pluginSettings: {},
     mcpServers: {},
     studyActivity: {},
+    promptTemplates: {},
   };
 }

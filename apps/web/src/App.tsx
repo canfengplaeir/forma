@@ -866,10 +866,12 @@ export const App: React.FC = () => {
                   knowledgeDocCount={activeKnowledgeDocs.length}
                   pluginRegistry={formaPluginRegistry}
                   userPlugins={activeUserPlugins}
+                  promptTemplates={Object.values(store.workspace.promptTemplates ?? {})}
                   pluginBridge={store.pluginBridge}
                   isStreaming={store.isStreaming}
                   isDark={isDark}
                   onUpdateSettings={store.updateSettings}
+                  onApplyProviderProfile={store.applyProviderProfile}
                   onSendMessage={(text, atts, docs) => void store.sendMessage(text, atts, docs)}
                   onRegenerate={() => void store.regenerateLastAssistant()}
                   onEditResend={(id, next) => void store.editAndResendMessage(id, next)}
@@ -912,6 +914,7 @@ export const App: React.FC = () => {
                   pinnedWidgets={Object.values(store.workspace.pinnedWidgets)}
                   widgetStates={store.workspace.widgetStates}
                   memories={Object.values(store.workspace.memories)}
+                  promptTemplates={Object.values(store.workspace.promptTemplates ?? {})}
                   userPlugins={activeUserPlugins}
                   pluginBridge={store.pluginBridge}
                   isDark={isDark}
@@ -935,6 +938,8 @@ export const App: React.FC = () => {
                   onFlashcardRate={store.rateWidgetFlashcard}
                   onAddMemory={store.addMemory}
                   onDeleteMemory={store.deleteMemory}
+                  onUpsertPromptTemplate={store.upsertPromptTemplate}
+                  onDeletePromptTemplate={store.deletePromptTemplate}
                   onAskFollowUp={(prompt) => void store.sendMessage(prompt)}
                   onSelectConversation={(id) => {
                     store.setActiveConversationId(id);
@@ -975,6 +980,9 @@ export const App: React.FC = () => {
                   onInstallPwa={() => void triggerPwaInstall()}
                   syncStatus={store.syncStatus}
                   onUpdateSettings={store.updateSettings}
+                  onSaveProviderProfile={store.saveProviderProfile}
+                  onApplyProviderProfile={store.applyProviderProfile}
+                  onDeleteProviderProfile={store.deleteProviderProfile}
                   onRunSync={(id) => void store.runSync(id)}
                   onUpsertUserPlugin={store.upsertUserPlugin}
                   onToggleUserPlugin={store.toggleUserPlugin}

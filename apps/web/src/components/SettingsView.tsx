@@ -9,12 +9,15 @@ import {
   GitBranch,
   HardDrive,
   KeyRound,
+  Layers,
   Monitor,
+  Plus,
   Puzzle,
   RefreshCw,
   Server,
   Sliders,
   Smartphone,
+  Trash2,
   Upload,
   Wrench,
   XCircle,
@@ -57,6 +60,9 @@ interface SettingsViewProps {
   onInstallPwa?: () => void;
   syncStatus: { busy: boolean; message?: string; error?: string; lastSyncedAt?: string };
   onUpdateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
+  onSaveProviderProfile?: (name: string) => void;
+  onApplyProviderProfile?: (profileId: string) => void;
+  onDeleteProviderProfile?: (profileId: string) => void;
   onRunSync: (pluginId: 'sync-server' | 'sync-git' | 'sync-webdav' | 'sync-obsidian') => void;
   onUpsertUserPlugin: (plugin: Omit<UserComponentPlugin, 'createdAt' | 'updatedAt'>) => void;
   onToggleUserPlugin: (id: string) => void;
@@ -119,6 +125,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onInstallPwa,
   syncStatus,
   onUpdateSettings,
+  onSaveProviderProfile,
+  onApplyProviderProfile,
+  onDeleteProviderProfile,
   onRunSync,
   onUpsertUserPlugin,
   onToggleUserPlugin,
@@ -145,6 +154,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [webdavTestMsg, setWebdavTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [obsidianTestMsg, setObsidianTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [profileNameDraft, setProfileNameDraft] = useState('');
 
   const testModelApi = async () => {
     setApiTesting(true);
@@ -443,6 +453,89 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {apiTestMsg.ok ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
                 {apiTestMsg.text}
               </p>
+            )}
+
+            {/* Local Multi-Provider Profile Switcher */}
+            {onSaveProviderProfile && onApplyProviderProfile && onDeleteProviderProfile && (
+              <div className="border-t border-black/[0.06] dark:border-white/[0.07] pt-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+                  <div>
+                    <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      多服务商配置档案（秒切 DeepSeek / Ollama / OpenRouter，密钥仅留本机）
+                    </h3>
+                    <p className="text-[11px] text-zinc-500">
+                      将上方配置存为独立档案，之后可在设置或对话栏一键切换而不会覆盖已有 API Key。
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={profileNameDraft}
+                    onChange={(e) => setProfileNameDraft(e.target.value)}
+                    placeholder="档案名称（如：DeepSeek 官方 / 家里 Ollama）"
+                    className={inputCls}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!profileNameDraft.trim()) return;
+                      onSaveProviderProfile(profileNameDraft);
+                      setProfileNameDraft('');
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    保存当前档案
+                  </button>
+                </div>
+                {(settings.providerProfiles ?? []).length > 0 && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {(settings.providerProfiles ?? []).map((prof) => {
+                      const active = settings.activeProviderProfileId === prof.id;
+                      return (
+                        <div
+                          key={prof.id}
+                          className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 transition-colors ${
+                            active
+                              ? 'border-blue-500/50 bg-blue-500/[0.06] dark:border-sky-400/50 dark:bg-sky-400/[0.08]'
+                              : 'border-black/[0.07] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onApplyProviderProfile(prof.id)}
+                            className="min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                                {prof.name}
+                              </span>
+                              {active && (
+                                <span className="rounded-full bg-blue-600/15 dark:bg-sky-400/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-blue-700 dark:text-sky-300">
+                                  当前
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[10.5px] text-zinc-500">
+                              {prof.model} · {prof.baseUrl.replace(/^https?:\/\//, '')}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteProviderProfile(prof.id)}
+                            className="rounded-lg p-1 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                            title="删除档案"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
           </motion.section>
         )}

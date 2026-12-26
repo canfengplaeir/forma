@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowUpRight,
+  BookOpen,
   Brain,
   Check,
   CheckSquare,
@@ -12,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  DEFAULT_PROMPT_TEMPLATES,
   parseIntelligentContent,
   type ChecklistWidgetData,
   type ChecklistWidgetState,
@@ -19,6 +21,7 @@ import {
   type ErrorNote,
   type FsrsRating,
   type PinnedWidget,
+  type PromptTemplate,
   type UserComponentPlugin,
   type UserMemory,
   type WidgetSegment,
@@ -35,6 +38,7 @@ interface WorkspaceViewProps {
   pinnedWidgets: PinnedWidget[];
   widgetStates: Record<string, WidgetState>;
   memories: UserMemory[];
+  promptTemplates?: PromptTemplate[];
   userPlugins: UserComponentPlugin[];
   pluginBridge?: PluginBridgeHost;
   isDark: boolean;
@@ -49,6 +53,8 @@ interface WorkspaceViewProps {
   ) => void;
   onAddMemory: (content: string, category: UserMemory['category']) => void;
   onDeleteMemory: (id: string) => void;
+  onUpsertPromptTemplate?: (tpl: { id?: string; title: string; category: string; prompt: string }) => void;
+  onDeletePromptTemplate?: (id: string) => void;
   onAskFollowUp: (prompt: string) => void;
   onSelectConversation?: (convId: string) => void;
   onToggleStarMessage?: (convId: string, msgId: string) => void;
@@ -77,6 +83,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   pinnedWidgets,
   widgetStates,
   memories,
+  promptTemplates = [],
   userPlugins,
   pluginBridge,
   isDark,
@@ -86,6 +93,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onFlashcardRate,
   onAddMemory,
   onDeleteMemory,
+  onUpsertPromptTemplate,
+  onDeletePromptTemplate,
   onAskFollowUp,
   onSelectConversation,
   onToggleStarMessage,
@@ -93,6 +102,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [memInput, setMemInput] = useState('');
   const [memCat, setMemCat] = useState<UserMemory['category']>('learning');
   const [showCompletedTasks, setShowCompletedTasks] = useState(false);
+  const [tplTitle, setTplTitle] = useState('');
+  const [tplCategory, setTplCategory] = useState('学习');
+  const [tplPrompt, setTplPrompt] = useState('');
+
+  const customTemplates = promptTemplates
+    .filter((t) => !t.deletedAt)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 
   const activePinned = pinnedWidgets
     .filter((p) => !p.deletedAt)
@@ -397,6 +413,122 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </div>
           </section>
         )}
+
+        {/* Reusable Prompt Template Library */}
+        <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 shadow-xs space-y-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+              <BookOpen className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                可复用提示词模板库（跨端同步）
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                沉淀你的高频学习与工作提示词，可在对话输入框一键调出或点击直接发起。
+              </p>
+            </div>
+          </div>
+
+          {onUpsertPromptTemplate && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!tplTitle.trim() || !tplPrompt.trim()) return;
+                onUpsertPromptTemplate({
+                  title: tplTitle,
+                  category: tplCategory,
+                  prompt: tplPrompt,
+                });
+                setTplTitle('');
+                setTplPrompt('');
+              }}
+              className="space-y-2 rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8] dark:bg-white/[0.02] p-3"
+            >
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={tplTitle}
+                  onChange={(e) => setTplTitle(e.target.value)}
+                  placeholder="模板标题（如：每日英语精读打卡）"
+                  className="min-w-[160px] flex-1 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#14161D] px-3 py-1.5 text-xs focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={tplCategory}
+                  onChange={(e) => setTplCategory(e.target.value)}
+                  placeholder="分类"
+                  className="w-24 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#14161D] px-3 py-1.5 text-xs focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  新增模板
+                </button>
+              </div>
+              <textarea
+                rows={2}
+                value={tplPrompt}
+                onChange={(e) => setTplPrompt(e.target.value)}
+                placeholder="输入提示词正文（可指定需要生成的组件，如 iui:steps / iui:math-plot / iui:flashcard）..."
+                className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#14161D] px-3 py-2 text-xs leading-relaxed focus:outline-none"
+              />
+            </form>
+          )}
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {[...customTemplates, ...DEFAULT_PROMPT_TEMPLATES].map((tpl) => {
+              const isBuiltin = tpl.id.startsWith('builtin-');
+              return (
+                <div
+                  key={tpl.id}
+                  className="flex flex-col justify-between rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8] dark:bg-white/[0.025] p-3.5"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                        {tpl.title}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-black/[0.05] dark:bg-white/[0.08] px-2 py-0.5 text-[10px] font-medium text-zinc-500">
+                        {tpl.category}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                      {tpl.prompt}
+                    </p>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-black/[0.05] dark:border-white/[0.06]">
+                    <span className="text-[10px] text-zinc-400">
+                      {isBuiltin ? '官方精选' : '自定义同步'}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onAskFollowUp(tpl.prompt)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-black/[0.05] dark:bg-white/[0.08] px-2.5 py-1 text-[10.5px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.1] cursor-pointer"
+                      >
+                        立即发起
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                      {!isBuiltin && onDeletePromptTemplate && (
+                        <button
+                          type="button"
+                          onClick={() => onDeletePromptTemplate(tpl.id)}
+                          className="rounded-lg p-1 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                          title="删除模板"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
         {/* User Long-term Memory */}
         <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 shadow-xs">

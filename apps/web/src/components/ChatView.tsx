@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   BookMarked,
+  BookOpen,
   Brain,
   Camera,
   Check,
@@ -14,11 +15,13 @@ import {
   FileText,
   GraduationCap,
   ImagePlus,
+  Layers,
   Mic,
   MicOff,
   PanelRightClose,
   Paperclip,
   Pencil,
+  Printer,
   RefreshCw,
   Settings,
   SlidersHorizontal,
@@ -33,6 +36,7 @@ import {
 } from 'lucide-react';
 import {
   DEEPSEEK_MODELS,
+  DEFAULT_PROMPT_TEMPLATES,
   getStudioPersona,
   modelSupportsVision,
   STUDIO_PERSONAS,
@@ -44,6 +48,7 @@ import {
   type ImageAttachment,
   type PersonaId,
   type PluginRegistry,
+  type PromptTemplate,
   type ReasoningEffort,
   type TextFileAttachment,
   type UserComponentPlugin,
@@ -68,10 +73,12 @@ interface ChatViewProps {
   knowledgeDocCount: number;
   pluginRegistry: PluginRegistry;
   userPlugins: UserComponentPlugin[];
+  promptTemplates?: PromptTemplate[];
   pluginBridge?: PluginBridgeHost;
   isStreaming: boolean;
   isDark: boolean;
   onUpdateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
+  onApplyProviderProfile?: (profileId: string) => void;
   onSendMessage: (
     text: string,
     attachments?: ImageAttachment[],
@@ -99,6 +106,12 @@ interface ChatViewProps {
 }
 
 const SLASH_COMMANDS = [
+  {
+    cmd: '/plot',
+    title: '交互函数图像',
+    desc: '绘制带实时参数滑块与坐标读数的 2D 数学曲线',
+    prefix: '请用交互函数图像（iui:math-plot）绘制并配参数滑块：',
+  },
   {
     cmd: '/diagram',
     title: '架构与流程图',
@@ -262,10 +275,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   knowledgeDocCount,
   pluginRegistry,
   userPlugins,
+  promptTemplates = [],
   pluginBridge,
   isStreaming,
   isDark,
   onUpdateSettings,
+  onApplyProviderProfile,
   onSendMessage,
   onRegenerate,
   onEditResend,
@@ -293,6 +308,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
   const [listening, setListening] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
+  const [promptLibOpen, setPromptLibOpen] = useState(false);
   const [canvasWidget, setCanvasWidget] = useState<{
     segment: WidgetSegment;
     messageId: string;
@@ -558,6 +574,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
     [],
   );
 
+  const availablePromptTemplates = useMemo(() => {
+    const custom = promptTemplates.filter((p) => !p.deletedAt);
+    return [...custom, ...DEFAULT_PROMPT_TEMPLATES];
+  }, [promptTemplates]);
+
+  const profileOptions = useMemo(
+    () =>
+      (settings.providerProfiles ?? []).map((p) => ({
+        value: p.id,
+        label: p.name,
+        shortLabel: p.name,
+        description: `${p.model} · ${p.baseUrl.replace(/^https?:\/\//, '')}`,
+        badge: p.providerId === 'deepseek' ? 'DS' : 'API',
+      })),
+    [settings.providerProfiles],
+  );
+
   const effortOptions = [
     { value: 'low', label: '轻度推理 (low)', shortLabel: '低', description: '响应极快，适合轻量任务' },
     { value: 'high', label: '深度推理 (high)', shortLabel: '高', description: '平衡速度与严谨度（推荐）' },
@@ -604,7 +637,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       <div className="relative flex min-w-0 flex-1 flex-col h-full">
         {/* Sticky Desktop Conversation Glass Bar */}
         {conversation && messages.length > 0 && (
-          <div className="hidden md:flex items-center justify-between gap-3 border-b border-black/[0.05] dark:border-white/[0.06] bg-[#F7F6F2]/82 dark:bg-[#090A0E]/82 backdrop-blur-xl px-6 py-2.5 z-10">
+          <div className="forma-no-print hidden md:flex items-center justify-between gap-3 border-b border-black/[0.05] dark:border-white/[0.06] bg-[#F7F6F2]/82 dark:bg-[#090A0E]/82 backdrop-blur-xl px-6 py-2.5 z-10">
             <div className="flex items-center gap-2.5 min-w-0">
               <h2 className="truncate text-sm font-semibold tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
                 {conversation.title}
@@ -644,6 +677,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <Download className="h-3.5 w-3.5" />
                 <span>导出 MD</span>
               </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                title="打印或另存为 PDF 学习讲义"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-white/70 dark:bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>打印 / PDF</span>
+              </button>
             </div>
           </div>
         )}
@@ -652,7 +694,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className={`flex-1 overflow-y-auto px-4 pt-6 pb-36 sm:px-8 ${
+          className={`forma-print-scroll flex-1 overflow-y-auto px-4 pt-6 pb-36 sm:px-8 ${
             messages.length === 0 ? 'forma-studio-bg' : ''
           }`}
         >
@@ -667,7 +709,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 {/* Live ambient badge */}
                 <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-black/[0.07] dark:border-white/[0.09] bg-white/85 dark:bg-white/[0.04] backdrop-blur px-3.5 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 shadow-2xs">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>DeepSeek V4.1 · 12 交互组件 · 支持 / 斜杠指令</span>
+                  <span>DeepSeek V4.1 · 15 交互组件 · 支持 / 斜杠指令</span>
                 </div>
 
                 <div className="relative mb-5">
@@ -1074,8 +1116,60 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </AnimatePresence>
 
         {/* Bottom Gradient Scrim + Floating Glassmorphic Composer */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#F7F6F2] via-[#F7F6F2]/92 to-transparent dark:from-[#090A0E] dark:via-[#090A0E]/92 px-3 pb-3 pt-8 sm:px-6 sm:pb-5">
+        <div className="forma-no-print pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#F7F6F2] via-[#F7F6F2]/92 to-transparent dark:from-[#090A0E] dark:via-[#090A0E]/92 px-3 pb-3 pt-8 sm:px-6 sm:pb-5">
           <div className={`pointer-events-auto relative mx-auto ${canvasWidget ? 'max-w-[660px]' : 'max-w-[780px]'}`}>
+            {/* Prompt Library Popover */}
+            <AnimatePresence>
+              {promptLibOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  className="absolute bottom-full left-0 right-0 mb-2 max-h-72 overflow-y-auto rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#1A1C23]/96 backdrop-blur-2xl p-2 shadow-2xl"
+                >
+                  <div className="mb-1.5 flex items-center justify-between px-2 py-0.5">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                      提示词模板库 · 点击填入（可在工作台自定义）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPromptLibOpen(false)}
+                      className="rounded-lg p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    {availablePromptTemplates.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          setInput(tpl.prompt);
+                          setPromptLibOpen(false);
+                          setTimeout(() => textareaRef.current?.focus(), 0);
+                        }}
+                        className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.03] p-2.5 text-left hover:border-blue-500/40 dark:hover:border-sky-400/40 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-100 truncate">
+                            {tpl.title}
+                          </span>
+                          <span className="shrink-0 rounded-full bg-black/[0.05] dark:bg-white/[0.08] px-1.5 py-0.5 text-[9.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                            {tpl.category}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">
+                          {tpl.prompt}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             {/* `/` Slash Command Popover */}
             <AnimatePresence>
               {slashMatches.length > 0 && (
@@ -1306,6 +1400,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   >
                     {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setPromptLibOpen((o) => !o)}
+                    title="打开提示词模板库"
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                      promptLibOpen
+                        ? 'bg-blue-500/15 text-blue-600 dark:text-sky-400'
+                        : 'text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    <BookOpen className="h-4 w-4" />
+                  </button>
 
                   {knowledgeDocCount > 0 && (
                     <button
@@ -1339,6 +1445,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       onUpdateSettings((prev) => ({ ...prev, activePersona: val as PersonaId }))
                     }
                   />
+
+                  {profileOptions.length > 0 && onApplyProviderProfile && (
+                    <GlassSelect
+                      value={settings.activeProviderProfileId ?? profileOptions[0].value}
+                      options={profileOptions}
+                      icon={<Layers className="h-3 w-3" />}
+                      title="一键切换本地保存的模型档案"
+                      onChange={(val) => onApplyProviderProfile(val)}
+                    />
+                  )}
 
                   <GlassSelect
                     value={settings.provider.model}

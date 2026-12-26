@@ -16,6 +16,8 @@ import {
   type ImageAttachment,
   type KnowledgeDoc,
   type McpServerConfig,
+  type PromptTemplate,
+  type ProviderProfile,
   type RawApiMessage,
   type TextFileAttachment,
   type ToolCallRecord,
@@ -730,6 +732,117 @@ export function useAppStore() {
     [persistWorkspace],
   );
 
+  const upsertPromptTemplate = useCallback(
+    (tpl: Omit<PromptTemplate, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'> & { id?: string }) => {
+      const title = tpl.title.trim();
+      const prompt = tpl.prompt.trim();
+      if (!title || !prompt) return;
+      const now = new Date().toISOString();
+      const id = tpl.id || uid('pt');
+      persistWorkspace((prev) => {
+        const existing = prev.promptTemplates?.[id];
+        return {
+          ...prev,
+          promptTemplates: {
+            ...(prev.promptTemplates ?? {}),
+            [id]: {
+              id,
+              title,
+              category: tpl.category.trim() || '自定义',
+              prompt,
+              createdAt: existing?.createdAt ?? now,
+              updatedAt: now,
+              deletedAt: undefined,
+            },
+          },
+        };
+      });
+      pushToast(`提示词模板「${title}」已保存`, 'success');
+    },
+    [persistWorkspace, pushToast],
+  );
+
+  const deletePromptTemplate = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      persistWorkspace((prev) => {
+        const target = prev.promptTemplates?.[id];
+        if (!target) return prev;
+        return {
+          ...prev,
+          promptTemplates: {
+            ...(prev.promptTemplates ?? {}),
+            [id]: { ...target, deletedAt: now, updatedAt: now },
+          },
+        };
+      });
+      pushToast('已删除提示词模板', 'info');
+    },
+    [persistWorkspace, pushToast],
+  );
+
+  const saveProviderProfile = useCallback(
+    (name: string) => {
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      const profileId = uid('prof');
+      updateSettings((prev) => {
+        const profile: ProviderProfile = {
+          id: profileId,
+          name: cleanName,
+          providerId: prev.provider.providerId,
+          baseUrl: prev.provider.baseUrl,
+          apiKey: prev.provider.apiKey,
+          model: prev.provider.model,
+          thinkingEnabled: prev.provider.thinkingEnabled,
+          reasoningEffort: prev.provider.reasoningEffort,
+        };
+        return {
+          ...prev,
+          providerProfiles: [...(prev.providerProfiles ?? []), profile],
+          activeProviderProfileId: profileId,
+        };
+      });
+      pushToast(`已保存模型配置档案「${cleanName}」`, 'success');
+    },
+    [pushToast, updateSettings],
+  );
+
+  const applyProviderProfile = useCallback(
+    (profileId: string) => {
+      const target = (settings.providerProfiles ?? []).find((p) => p.id === profileId);
+      if (!target) return;
+      updateSettings((prev) => ({
+        ...prev,
+        activeProviderProfileId: target.id,
+        provider: {
+          ...prev.provider,
+          providerId: target.providerId,
+          baseUrl: target.baseUrl,
+          apiKey: target.apiKey,
+          model: target.model,
+          thinkingEnabled: target.thinkingEnabled,
+          reasoningEffort: target.reasoningEffort,
+        },
+      }));
+      pushToast(`已切换模型档案：${target.name}（${target.model}）`, 'success');
+    },
+    [pushToast, settings.providerProfiles, updateSettings],
+  );
+
+  const deleteProviderProfile = useCallback(
+    (profileId: string) => {
+      updateSettings((prev) => ({
+        ...prev,
+        providerProfiles: (prev.providerProfiles ?? []).filter((p) => p.id !== profileId),
+        activeProviderProfileId:
+          prev.activeProviderProfileId === profileId ? undefined : prev.activeProviderProfileId,
+      }));
+      pushToast('已删除模型配置档案', 'info');
+    },
+    [pushToast, updateSettings],
+  );
+
   const addKnowledgeDoc = useCallback(
     (doc: Omit<KnowledgeDoc, 'id' | 'charCount' | 'createdAt' | 'updatedAt'>) => {
       const now = new Date().toISOString();
@@ -1350,6 +1463,11 @@ export function useAppStore() {
     addFlashcardsBatch,
     addMemory,
     deleteMemory,
+    upsertPromptTemplate,
+    deletePromptTemplate,
+    saveProviderProfile,
+    applyProviderProfile,
+    deleteProviderProfile,
     addKnowledgeDoc,
     deleteKnowledgeDoc,
     upsertUserPlugin,

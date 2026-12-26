@@ -11,6 +11,7 @@ import {
   type FlashcardWidgetState,
   type HabitWidgetData,
   type HabitWidgetState,
+  type MathPlotWidgetData,
   type MindmapWidgetData,
   type PluginRegistry,
   type PomodoroWidgetData,
@@ -44,6 +45,7 @@ import { StepsWidget } from './components/StepsWidget.js';
 import { HabitWidget } from './components/HabitWidget.js';
 import { DiagramWidget } from './components/DiagramWidget.js';
 import { CodeLabWidget } from './components/CodeLabWidget.js';
+import { MathPlotWidget } from './components/MathPlotWidget.js';
 import { SandboxWidget } from './components/SandboxWidget.js';
 import type { IntelligentRendererProps, WidgetActionCallbacks } from './types.js';
 
@@ -309,6 +311,17 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
         <CodeLabWidget
           widgetId={segment.id}
           data={(segment.data as Partial<CodeLabWidgetData>) ?? {}}
+          streaming={streaming}
+          pinned={pinned}
+          onPinToggle={handlePin}
+          onAskFollowUp={onAskFollowUp}
+        />,
+      );
+
+    case 'math-plot':
+      return wrap(
+        <MathPlotWidget
+          data={(segment.data as Partial<MathPlotWidgetData>) ?? {}}
           streaming={streaming}
           pinned={pinned}
           onPinToggle={handlePin}

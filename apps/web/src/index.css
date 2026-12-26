@@ -202,3 +202,30 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Crisp printable study notes / PDF export mode */
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .forma-no-print,
+  aside,
+  nav,
+  header,
+  form {
+    display: none !important;
+  }
+
+  main,
+  .forma-print-scroll {
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+}

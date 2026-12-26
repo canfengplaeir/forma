@@ -232,7 +232,29 @@ Use when explaining algorithms, data structures, regex, or JS/TS logic so the us
 }
 \`\`\`
 
-### 14. \`iui:sandbox\` — Isolated Interactive HTML/SVG/Canvas Mini-App
+### 14. \`iui:math-plot\` — Interactive 2D Function Plotter with Parameter Sliders
+Use for calculus, trigonometry, physics waves, probability distributions, and economics curves so users can drag parameters live, hover exact \`(x, y)\` coordinates, and zoom. Allowed functions in \`expression\`: \`x\`, parameter names, \`+ - * / ^ ( ) sin cos tan asin acos atan sinh cosh tanh exp ln log log2 sqrt cbrt abs sign min max pow floor ceil round pi e\`.
+\`\`\`iui:math-plot
+{
+  "title": "阻尼谐振子波形",
+  "description": "拖动振幅、阻尼与频率滑块实时观察波形衰减",
+  "xMin": 0,
+  "xMax": 12,
+  "yMin": -3,
+  "yMax": 3,
+  "parameters": [
+    { "name": "a", "label": "初始振幅 A", "min": 0.5, "max": 2.5, "step": 0.1, "defaultValue": 2 },
+    { "name": "d", "label": "阻尼系数 γ", "min": 0, "max": 0.8, "step": 0.05, "defaultValue": 0.25 },
+    { "name": "w", "label": "角频率 ω", "min": 0.5, "max": 4, "step": 0.1, "defaultValue": 2 }
+  ],
+  "functions": [
+    { "label": "y = A·e^(-γx)·cos(ωx)", "expression": "a * exp(-d * x) * cos(w * x)", "color": "#2563eb" },
+    { "label": "上包络 A·e^(-γx)", "expression": "a * exp(-d * x)", "color": "#10b981" }
+  ]
+}
+\`\`\`
+
+### 15. \`iui:sandbox\` — Isolated Interactive HTML/SVG/Canvas Mini-App
 Use \`iui:sandbox\` when the user wants custom visual intuition that structured blocks cannot express (e.g., sorting algorithm animations, trigonometric unit circles, Fourier waves, physics simulations, interactive geometry, custom mini-tools).
 Rules for \`iui:sandbox\`:
 - Output a **complete, self-contained HTML document** (inline \`<style>\` and \`<script>\` ONLY — NO external CDN scripts/fonts/network requests because sandbox blocks external network access!).

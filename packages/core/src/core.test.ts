@@ -582,4 +582,31 @@ describe('Studio Themes & Study Analytics (v0.4.0)', () => {
     expect(segs[0].kind === 'widget' && segs[0].widgetType).toBe('diagram');
     expect(segs[1].kind === 'widget' && segs[1].widgetType).toBe('code-lab');
   });
+
+  it('parses iui:math-plot widget and merges synced promptTemplates (v0.7.0)', () => {
+    const content = [
+      '```iui:math-plot',
+      '{"title":"Sine","xMin":-6,"xMax":6,"parameters":[{"name":"a","label":"Amp","min":1,"max":3,"defaultValue":2}],"functions":[{"label":"a*sin(x)","expression":"a*sin(x)"}]}',
+      '```',
+    ].join('\n');
+    const segs = parseIntelligentContent(content, 'm-v7');
+    expect(segs).toHaveLength(1);
+    expect(segs[0].kind === 'widget' && segs[0].widgetType).toBe('math-plot');
+
+    const local = createEmptyWorkspace();
+    const remote = createEmptyWorkspace();
+    remote.promptTemplates = {
+      'pt-1': {
+        id: 'pt-1',
+        title: '论文精读',
+        category: '科研',
+        prompt: '精读这篇论文',
+        createdAt: '2026-12-26T00:00:00Z',
+        updatedAt: '2026-12-26T02:00:00Z',
+      },
+    };
+    const merged = mergeWorkspaces(local, remote);
+    expect(merged.merged.promptTemplates?.['pt-1']?.title).toBe('论文精读');
+    expect(merged.pulledCount).toBe(1);
+  });
 });

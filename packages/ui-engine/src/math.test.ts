@@ -17,6 +17,13 @@ describe('safe recursive-descent math evaluator', () => {
     expect(evaluateMathExpression('-5 + round(3.14159, 2)', {})).toBeCloseTo(-1.86);
   });
 
+  it('supports extended calculus and hyperbolic functions for iui:math-plot', () => {
+    expect(evaluateMathExpression('log2(8) + cbrt(27) + sign(-4)', {})).toBeCloseTo(5);
+    expect(evaluateMathExpression('asin(1) / pi', {})).toBeCloseTo(0.5);
+    expect(evaluateMathExpression('tanh(0) + cosh(0)', {})).toBeCloseTo(1);
+    expect(evaluateMathExpression('a * exp(-d * x) * cos(w * x)', { a: 2, d: 0.5, w: 0, x: 0 })).toBeCloseTo(2);
+  });
+
   it('rejects arbitrary JS injection attempts', () => {
     expect(() => evaluateMathExpression('window.alert(1)', {})).toThrow();
     expect(() => evaluateMathExpression('process.exit(1)', {})).toThrow();

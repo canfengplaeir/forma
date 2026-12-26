@@ -219,7 +219,7 @@ export function createDemoConversation(): Conversation {
   "direction": "LR",
   "nodes": [
     { "id": "ui", "label": "Windows / Android", "sublabel": "Tauri v2 + 离线 PWA", "accent": "blue" },
-    { "id": "iui", "label": "14 款交互组件", "sublabel": "沙箱 + Manifest v2 插件", "accent": "violet" },
+    { "id": "iui", "label": "15 款交互组件", "sublabel": "函数绘图 + 沙箱 + 插件", "accent": "violet" },
     { "id": "llm", "label": "DeepSeek V4.1", "sublabel": "思考 + 识图 + MCP 工具", "accent": "amber" },
     { "id": "sync", "label": "多端自由同步", "sublabel": "IPv6 / Git / WebDAV / Obsidian", "accent": "emerald" }
   ],
@@ -240,6 +240,28 @@ export function createDemoConversation(): Conversation {
   "tests": [
     { "name": "正确找到目标元素 16", "expression": "binarySearch([2, 5, 8, 12, 16, 23], 16) === 4" },
     { "name": "找不到元素时返回 -1", "expression": "binarySearch([2, 5, 8], 99) === -1" }
+  ]
+}
+\`\`\`
+
+### 7. 交互函数图像绘图器（拖参数滑块 + 实时读数 + 导出 SVG）
+
+\`\`\`iui:math-plot
+{
+  "title": "阻尼谐振子波形与包络线",
+  "description": "拖动下方振幅、阻尼系数与频率滑块，实时观察物理曲线衰减，在画布上滑动可读取精确坐标",
+  "xMin": 0,
+  "xMax": 12,
+  "yMin": -3,
+  "yMax": 3,
+  "parameters": [
+    { "name": "a", "label": "初始振幅 A", "min": 0.5, "max": 2.5, "step": 0.1, "defaultValue": 2.2 },
+    { "name": "d", "label": "阻尼系数 γ", "min": 0, "max": 0.7, "step": 0.05, "defaultValue": 0.22 },
+    { "name": "w", "label": "角频率 ω", "min": 0.6, "max": 4, "step": 0.1, "defaultValue": 2.1 }
+  ],
+  "functions": [
+    { "label": "位移 y = A·e^(-γx)·cos(ωx)", "expression": "a * exp(-d * x) * cos(w * x)", "color": "#2563eb" },
+    { "label": "衰减包络 A·e^(-γx)", "expression": "a * exp(-d * x)", "color": "#10b981" }
   ]
 }
 \`\`\``;

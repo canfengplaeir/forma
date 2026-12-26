@@ -212,6 +212,40 @@ export const CodeLabWidgetDataSchema = z.object({
   tests: z.array(CodeLabTestSchema).optional().default([]),
 });
 
+export const MathPlotParamSchema = z.object({
+  name: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/),
+  label: z.string().min(1),
+  min: z.number(),
+  max: z.number(),
+  step: z.number().positive().default(0.1),
+  defaultValue: z.number(),
+});
+
+export const MathPlotFunctionSchema = z.object({
+  label: z.string().min(1),
+  /** Expression in `x` and optional parameter names, e.g. "a * sin(b * x)" */
+  expression: z.string().min(1),
+  color: z.string().optional(),
+});
+
+export const MathPlotPointSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  label: z.string().optional(),
+});
+
+export const MathPlotWidgetDataSchema = z.object({
+  title: z.string().default('交互函数图像'),
+  description: z.string().optional(),
+  xMin: z.number().optional().default(-10),
+  xMax: z.number().optional().default(10),
+  yMin: z.number().optional().default(-6),
+  yMax: z.number().optional().default(6),
+  parameters: z.array(MathPlotParamSchema).optional().default([]),
+  functions: z.array(MathPlotFunctionSchema).default([]),
+  points: z.array(MathPlotPointSchema).optional().default([]),
+});
+
 export const SandboxWidgetDataSchema = z.object({
   title: z.string().default('交互演示画布'),
   html: z.string(),
@@ -231,6 +265,7 @@ export type StepsWidgetData = z.infer<typeof StepsWidgetDataSchema>;
 export type HabitWidgetData = z.infer<typeof HabitWidgetDataSchema>;
 export type DiagramWidgetData = z.infer<typeof DiagramWidgetDataSchema>;
 export type CodeLabWidgetData = z.infer<typeof CodeLabWidgetDataSchema>;
+export type MathPlotWidgetData = z.infer<typeof MathPlotWidgetDataSchema>;
 export type SandboxWidgetData = z.infer<typeof SandboxWidgetDataSchema>;
 
 export const BUILTIN_WIDGET_SCHEMAS = {
@@ -247,5 +282,6 @@ export const BUILTIN_WIDGET_SCHEMAS = {
   habit: HabitWidgetDataSchema,
   diagram: DiagramWidgetDataSchema,
   'code-lab': CodeLabWidgetDataSchema,
+  'math-plot': MathPlotWidgetDataSchema,
   sandbox: SandboxWidgetDataSchema,
 } as const;

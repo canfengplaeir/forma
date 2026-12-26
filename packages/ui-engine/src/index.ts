@@ -16,4 +16,5 @@ export * from './components/StepsWidget.js';
 export * from './components/HabitWidget.js';
 export * from './components/DiagramWidget.js';
 export * from './components/CodeLabWidget.js';
+export * from './components/MathPlotWidget.js';
 export * from './components/SandboxWidget.js';
