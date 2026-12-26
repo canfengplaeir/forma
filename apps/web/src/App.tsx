@@ -17,7 +17,6 @@ import {
   RefreshCw,
   Search,
   Settings,
-  Sparkles,
   Sun,
   Trash2,
   X,
@@ -32,6 +31,7 @@ import { SettingsView } from './components/SettingsView.js';
 import { ToastContainer } from './components/ToastContainer.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { DesktopTitlebar } from './components/DesktopTitlebar.js';
+import { FormaLogo } from './components/FormaLogo.js';
 import { decodePairingHash } from './components/MobileConnectPanel.js';
 import {
   isTauriDesktop,
@@ -298,9 +298,7 @@ export const App: React.FC = () => {
       {(!desktopFrameless || isMobile) && (
         <div className={`flex items-center justify-between px-4 py-3.5 ${isMobile ? 'safe-pt' : ''}`}>
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-900 shadow-xs">
-              <Sparkles className="h-4 w-4" />
-            </div>
+            <FormaLogo className="h-8 w-8 shrink-0 drop-shadow-xs" />
             <div>
               <div className="text-sm font-bold tracking-[-0.02em] text-zinc-900 dark:text-zinc-100">
                 Forma
@@ -892,6 +890,10 @@ export const App: React.FC = () => {
                   onDeleteUserPlugin={store.deleteUserPlugin}
                   onUpdatePluginSetting={store.updatePluginSetting}
                   onUpdatePluginSecret={store.updatePluginSecret}
+                  onUpsertMcpServer={store.upsertMcpServer}
+                  onToggleMcpServer={store.toggleMcpServer}
+                  onDeleteMcpServer={store.deleteMcpServer}
+                  onUpdateMcpSecret={store.updateMcpSecret}
                   onImportJson={store.importWorkspaceJson}
                 />
               )}

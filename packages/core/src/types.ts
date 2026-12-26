@@ -279,6 +279,27 @@ export interface PluginSettingsRecord {
   updatedAt: string;
 }
 
+export interface McpToolSnapshot {
+  name: string;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+}
+
+export interface McpServerConfig {
+  id: string;
+  name: string;
+  /** Streamable HTTP / JSON-RPC 2.0 MCP endpoint URL (e.g. https://mcp.example.com/mcp) */
+  url: string;
+  enabled: boolean;
+  /** Route requests through self-hosted Forma Server `/api/mcp/proxy` to avoid browser CORS */
+  useServerProxy: boolean;
+  tools?: McpToolSnapshot[];
+  lastConnectedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+}
+
 /**
  * User-installed / community-authored Forma Plugin package (`.forma-plugin.json`, Manifest v1/v2).
  * Supports 6 extension points: stateful sandboxed UI widgets, typed settings, `/` slash commands,
@@ -333,6 +354,7 @@ export interface WorkspaceSnapshot {
   knowledgeDocs?: Record<string, KnowledgeDoc>;
   userPlugins?: Record<string, UserComponentPlugin>;
   pluginSettings?: Record<string, PluginSettingsRecord>;
+  mcpServers?: Record<string, McpServerConfig>;
 }
 
 export type ReasoningEffort = 'none' | 'low' | 'high' | 'max';
@@ -410,6 +432,8 @@ export interface AppSettings {
   enableAgentTools: boolean;
   /** Device-local secret fields for plugins (`pluginId -> fieldKey -> value`), never synced to Git/WebDAV */
   pluginSecrets?: Record<string, Record<string, string>>;
+  /** Device-local Bearer tokens for MCP servers (`mcpServerId -> token`), never synced */
+  mcpSecrets?: Record<string, string>;
 }
 
 export function createEmptyWorkspace(): WorkspaceSnapshot {
@@ -425,5 +449,6 @@ export function createEmptyWorkspace(): WorkspaceSnapshot {
     knowledgeDocs: {},
     userPlugins: {},
     pluginSettings: {},
+    mcpServers: {},
   };
 }

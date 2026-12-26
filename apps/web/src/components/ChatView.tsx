@@ -56,6 +56,7 @@ import {
 } from '@forma/ui-engine';
 import { parseStudyFile } from '../services/fileParser.js';
 import { GlassSelect } from './GlassSelect.js';
+import { FormaLogo } from './FormaLogo.js';
 
 interface ChatViewProps {
   conversation: Conversation | null;
@@ -630,10 +631,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </div>
 
                 <div className="relative mb-5">
-                  <div className="absolute -inset-6 rounded-full bg-gradient-to-tr from-blue-500/20 via-sky-400/15 to-emerald-400/20 blur-2xl" />
-                  <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#181A20] shadow-lg">
-                    <Sparkles className="h-6 w-6 text-zinc-900 dark:text-zinc-100" />
-                  </div>
+                  <div className="absolute -inset-6 rounded-full bg-gradient-to-tr from-blue-500/25 via-sky-400/20 to-indigo-500/20 blur-2xl" />
+                  <FormaLogo className="relative h-15 w-15 drop-shadow-[0_12px_28px_rgba(37,99,235,0.28)]" />
                 </div>
 
                 <h1 className="bg-gradient-to-br from-zinc-950 via-zinc-800 to-zinc-500 dark:from-white dark:via-zinc-100 dark:to-zinc-400 bg-clip-text text-2xl sm:text-[34px] font-semibold tracking-[-0.03em] text-transparent">

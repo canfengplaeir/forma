@@ -221,6 +221,45 @@ export function createFormaServer(options: ServerOptions) {
     }
   });
 
+  // --- MCP Streamable HTTP CORS Proxy (connects Web/Android PWA to any remote or local MCP server) ---
+
+  app.post('/api/mcp/proxy', async (c) => {
+    try {
+      const body = (await c.req.json()) as {
+        targetUrl?: string;
+        authToken?: string;
+        sessionId?: string;
+        payload?: Record<string, unknown>;
+      };
+      const targetUrl = body.targetUrl?.trim() || '';
+      if (!/^https?:\/\//i.test(targetUrl)) {
+        return c.text('Invalid MCP targetUrl (must be http:// or https://)', 400);
+      }
+
+      const upstream = await fetch(targetUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          ...(body.authToken ? { Authorization: `Bearer ${body.authToken}` } : {}),
+          ...(body.sessionId ? { 'Mcp-Session-Id': body.sessionId } : {}),
+        },
+        body: JSON.stringify(body.payload ?? {}),
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      const responseText = await upstream.text();
+      return c.json({
+        status: upstream.status,
+        contentType: upstream.headers.get('content-type') || 'application/json',
+        sessionId: upstream.headers.get('mcp-session-id') || undefined,
+        body: responseText,
+      });
+    } catch (err) {
+      return c.text(err instanceof Error ? err.message : 'MCP proxy failed', 502);
+    }
+  });
+
   // --- DeepSeek / OpenAI-Compatible Streaming Chat Proxy ---
 
   app.post('/api/chat', async (c) => {

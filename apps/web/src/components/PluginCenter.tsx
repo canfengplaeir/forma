@@ -9,8 +9,10 @@ import {
   KeyRound,
   Pencil,
   Play,
+  Plug,
   Plus,
   Puzzle,
+  RefreshCw,
   Search,
   Settings2,
   Share2,
@@ -25,12 +27,14 @@ import {
 } from 'lucide-react';
 import {
   BUILTIN_WIDGET_SCHEMAS,
+  discoverMcpTools,
   parseFormaPluginJson,
   parseFormaPluginRegistryJson,
   PLUGIN_MARKETPLACE_TEMPLATES,
   PLUGIN_PERMISSION_META,
   resolvePluginEffectiveSettings,
   type AppSettings,
+  type McpServerConfig,
   type NormalizedPluginPackage,
   type PluginRegistry,
   type PluginSettingsRecord,
@@ -44,6 +48,7 @@ interface PluginCenterProps {
   pluginRegistry: PluginRegistry;
   userPlugins: UserComponentPlugin[];
   pluginSettings: Record<string, PluginSettingsRecord>;
+  mcpServers: McpServerConfig[];
   pluginBridge?: PluginBridgeHost;
   isDark?: boolean;
   onUpsertUserPlugin: (plugin: Omit<UserComponentPlugin, 'createdAt' | 'updatedAt'>) => void;
@@ -55,9 +60,13 @@ interface PluginCenterProps {
     value: string | number | boolean,
   ) => void;
   onUpdatePluginSecret: (pluginId: string, key: string, value: string) => void;
+  onUpsertMcpServer: (server: Omit<McpServerConfig, 'createdAt' | 'updatedAt'>) => void;
+  onToggleMcpServer: (id: string) => void;
+  onDeleteMcpServer: (id: string) => void;
+  onUpdateMcpSecret: (serverId: string, token: string) => void;
 }
 
-type PluginTab = 'marketplace' | 'installed' | 'studio';
+type PluginTab = 'marketplace' | 'installed' | 'mcp' | 'studio';
 
 const STUDIO_STARTERS: Record<'ui' | 'tool' | 'hybrid', NormalizedPluginPackage> = {
   ui: {
@@ -212,6 +221,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
   pluginRegistry,
   userPlugins,
   pluginSettings,
+  mcpServers,
   pluginBridge,
   isDark = false,
   onUpsertUserPlugin,
@@ -219,8 +229,17 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
   onDeleteUserPlugin,
   onUpdatePluginSetting,
   onUpdatePluginSecret,
+  onUpsertMcpServer,
+  onToggleMcpServer,
+  onDeleteMcpServer,
+  onUpdateMcpSecret,
 }) => {
   const [subTab, setSubTab] = useState<PluginTab>('marketplace');
+  const [mcpName, setMcpName] = useState('');
+  const [mcpUrl, setMcpUrl] = useState('');
+  const [mcpToken, setMcpToken] = useState('');
+  const [mcpUseProxy, setMcpUseProxy] = useState(Boolean(settings.serverSync.serverUrl.trim()));
+  const [mcpBusyId, setMcpBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'all' | 'learning' | 'assistant' | 'tool'>('all');
   const [expandedPluginId, setExpandedPluginId] = useState<string | null>(null);
@@ -264,6 +283,40 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
     () => userPlugins.filter((p) => !p.deletedAt),
     [userPlugins],
   );
+
+  const activeMcpServers = useMemo(
+    () => mcpServers.filter((s) => !s.deletedAt),
+    [mcpServers],
+  );
+
+  const handleConnectMcpServer = async (server: McpServerConfig) => {
+    setMcpBusyId(server.id);
+    setPluginMsg(null);
+    try {
+      const token = settings.mcpSecrets?.[server.id];
+      const discovered = await discoverMcpTools(server.url, {
+        authToken: token,
+        proxyServerUrl: server.useServerProxy ? settings.serverSync.serverUrl : undefined,
+        proxyAuthToken: server.useServerProxy ? settings.serverSync.authToken : undefined,
+      });
+      onUpsertMcpServer({
+        ...server,
+        tools: discovered.tools,
+        lastConnectedAt: new Date().toISOString(),
+      });
+      setPluginMsg({
+        ok: true,
+        text: `已连接 MCP 服务「${discovered.serverInfo || server.name}」，自动发现 ${discovered.tools.length} 个工具并注入 AI 上下文！`,
+      });
+    } catch (err) {
+      setPluginMsg({
+        ok: false,
+        text: `MCP 连接失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setMcpBusyId(null);
+    }
+  };
 
   const filteredMarketplace = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -408,12 +461,13 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
           </div>
         </div>
 
-        <div className="inline-flex rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[#F1F1EC] dark:bg-white/[0.04] p-1">
+        <div className="inline-flex flex-wrap rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[#F1F1EC] dark:bg-white/[0.04] p-1">
           {(
             [
               { id: 'marketplace', label: `官方市场 (${PLUGIN_MARKETPLACE_TEMPLATES.length})` },
-              { id: 'installed', label: `已安装与配置 (${installedActive.length})` },
-              { id: 'studio', label: '导入 / 开发工坊' },
+              { id: 'installed', label: `已安装 (${installedActive.length})` },
+              { id: 'mcp', label: `MCP 扩展 (${activeMcpServers.length})` },
+              { id: 'studio', label: '导入 / 工坊' },
             ] as const
           ).map((tab) => {
             const active = subTab === tab.id;
@@ -1066,7 +1120,180 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
         </div>
       )}
 
-      {/* SUBTAB 3: COMMUNITY INSTALL & MANIFEST V2 DEVELOPER STUDIO */}
+      {/* SUBTAB 3: MCP (MODEL CONTEXT PROTOCOL) SERVER BRIDGE */}
+      {subTab === 'mcp' && (
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] p-5 space-y-4 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                <Plug className="h-4 w-4" />
+              </span>
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                  MCP 远程协议服务接入（Streamable HTTP / JSON-RPC 2.0）
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  连接任意兼容 Model Context Protocol 的外部工具服务，自动发现 <code className="font-mono">tools/list</code> 并直接挂载到 DeepSeek V4 工具调用。
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!mcpName.trim() || !mcpUrl.trim()) return;
+                const id = `mcp-${Date.now().toString(36)}`;
+                if (mcpToken.trim()) {
+                  onUpdateMcpSecret(id, mcpToken.trim());
+                }
+                const nextServer: McpServerConfig = {
+                  id,
+                  name: mcpName.trim(),
+                  url: mcpUrl.trim(),
+                  enabled: true,
+                  useServerProxy: mcpUseProxy,
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                };
+                onUpsertMcpServer(nextServer);
+                setMcpName('');
+                setMcpUrl('');
+                setMcpToken('');
+                void handleConnectMcpServer(nextServer);
+              }}
+              className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025] p-4 space-y-3"
+            >
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  value={mcpName}
+                  onChange={(e) => setMcpName(e.target.value)}
+                  placeholder="服务名称（如 Notion MCP / 本地文件工具）"
+                  className={inputCls}
+                />
+                <input
+                  type="url"
+                  required
+                  value={mcpUrl}
+                  onChange={(e) => setMcpUrl(e.target.value)}
+                  placeholder="https://mcp.example.com/mcp 或 http://localhost:3100/mcp"
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2 items-center">
+                <input
+                  type="password"
+                  value={mcpToken}
+                  onChange={(e) => setMcpToken(e.target.value)}
+                  placeholder="可选 Bearer Token（仅存本机 IndexedDB）"
+                  className={`${inputCls} font-mono`}
+                />
+                <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer px-1">
+                  <input
+                    type="checkbox"
+                    checked={mcpUseProxy}
+                    onChange={(e) => setMcpUseProxy(e.target.checked)}
+                    className="rounded accent-blue-600"
+                  />
+                  通过自建 Forma Server 代理转发（避免浏览器跨域 CORS）
+                </label>
+              </div>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                添加并自动发现工具
+              </button>
+            </form>
+
+            {activeMcpServers.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-black/[0.1] dark:border-white/[0.1] py-8 text-center text-xs text-zinc-400">
+                暂未接入 MCP 服务。添加任意兼容 MCP Streamable HTTP 协议的接口后，所有工具会立即供 AI 自主调用。
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {activeMcpServers.map((srv) => (
+                  <div
+                    key={srv.id}
+                    className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025] p-4 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                            {srv.name}
+                          </span>
+                          <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] text-indigo-700 dark:text-indigo-300">
+                            {srv.tools?.length ?? 0} 个工具
+                          </span>
+                          {srv.useServerProxy && (
+                            <span className="rounded-full bg-black/[0.05] dark:bg-white/[0.08] px-2 py-0.5 text-[10px] text-zinc-500">
+                              服务端代理
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-zinc-400 truncate">
+                          {srv.url}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={mcpBusyId === srv.id}
+                          onClick={() => void handleConnectMcpServer(srv)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-black/[0.09] dark:border-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.04] cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`h-3 w-3 ${mcpBusyId === srv.id ? 'animate-spin' : ''}`}
+                          />
+                          同步工具
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onToggleMcpServer(srv.id)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                            srv.enabled
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-black/[0.06] text-zinc-500 dark:bg-white/[0.08]'
+                          }`}
+                        >
+                          {srv.enabled ? '已启用' : '已停用'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteMcpServer(srv.id)}
+                          className="p-1.5 text-zinc-400 hover:text-rose-500 cursor-pointer"
+                          title="删除"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {srv.tools && srv.tools.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {srv.tools.map((t) => (
+                          <span
+                            key={t.name}
+                            title={t.description}
+                            className="rounded-lg border border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#14161D] px-2 py-1 font-mono text-[10.5px] text-zinc-700 dark:text-zinc-300"
+                          >
+                            {t.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* SUBTAB 4: COMMUNITY INSTALL & MANIFEST V2 DEVELOPER STUDIO */}
       {subTab === 'studio' && (
         <div className="space-y-4">
           {/* Import from Local File / Remote URL / Community Registry */}

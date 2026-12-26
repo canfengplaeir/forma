@@ -24,6 +24,7 @@ import {
   DEEPSEEK_DEFAULT_BASE_URL,
   DEEPSEEK_MODELS,
   type AppSettings,
+  type McpServerConfig,
   type PluginRegistry,
   type UserComponentPlugin,
   type WorkspaceSnapshot,
@@ -64,6 +65,10 @@ interface SettingsViewProps {
     value: string | number | boolean,
   ) => void;
   onUpdatePluginSecret: (pluginId: string, key: string, value: string) => void;
+  onUpsertMcpServer: (server: Omit<McpServerConfig, 'createdAt' | 'updatedAt'>) => void;
+  onToggleMcpServer: (id: string) => void;
+  onDeleteMcpServer: (id: string) => void;
+  onUpdateMcpSecret: (serverId: string, token: string) => void;
   onImportJson: (raw: string) => void;
 }
 
@@ -118,6 +123,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onDeleteUserPlugin,
   onUpdatePluginSetting,
   onUpdatePluginSecret,
+  onUpsertMcpServer,
+  onToggleMcpServer,
+  onDeleteMcpServer,
+  onUpdateMcpSecret,
   onImportJson,
 }) => {
   const [section, setSection] = useState<SettingsSection>('model');
@@ -1039,6 +1048,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               pluginRegistry={pluginRegistry}
               userPlugins={userPlugins}
               pluginSettings={workspace.pluginSettings ?? {}}
+              mcpServers={Object.values(workspace.mcpServers ?? {})}
               pluginBridge={pluginBridge}
               isDark={isDark}
               onUpsertUserPlugin={onUpsertUserPlugin}
@@ -1046,6 +1056,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onDeleteUserPlugin={onDeleteUserPlugin}
               onUpdatePluginSetting={onUpdatePluginSetting}
               onUpdatePluginSecret={onUpdatePluginSecret}
+              onUpsertMcpServer={onUpsertMcpServer}
+              onToggleMcpServer={onToggleMcpServer}
+              onDeleteMcpServer={onDeleteMcpServer}
+              onUpdateMcpSecret={onUpdateMcpSecret}
             />
           </motion.div>
         )}

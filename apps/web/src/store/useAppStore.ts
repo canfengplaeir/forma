@@ -14,6 +14,7 @@ import {
   type FsrsRating,
   type ImageAttachment,
   type KnowledgeDoc,
+  type McpServerConfig,
   type RawApiMessage,
   type TextFileAttachment,
   type ToolCallRecord,
@@ -491,6 +492,79 @@ export function useAppStore() {
     [updateSettings],
   );
 
+  const upsertMcpServer = useCallback(
+    (server: Omit<McpServerConfig, 'createdAt' | 'updatedAt'>) => {
+      const now = new Date().toISOString();
+      persistWorkspace((prev) => {
+        const existing = prev.mcpServers?.[server.id];
+        return {
+          ...prev,
+          mcpServers: {
+            ...(prev.mcpServers ?? {}),
+            [server.id]: {
+              ...server,
+              createdAt: existing?.createdAt ?? now,
+              updatedAt: now,
+              deletedAt: undefined,
+            },
+          },
+        };
+      });
+      pushToast(`MCP 服务「${server.name}」已保存`, 'success');
+    },
+    [persistWorkspace, pushToast],
+  );
+
+  const toggleMcpServer = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      persistWorkspace((prev) => {
+        const target = prev.mcpServers?.[id];
+        if (!target) return prev;
+        return {
+          ...prev,
+          mcpServers: {
+            ...(prev.mcpServers ?? {}),
+            [id]: { ...target, enabled: !target.enabled, updatedAt: now },
+          },
+        };
+      });
+    },
+    [persistWorkspace],
+  );
+
+  const deleteMcpServer = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      persistWorkspace((prev) => {
+        const target = prev.mcpServers?.[id];
+        if (!target) return prev;
+        return {
+          ...prev,
+          mcpServers: {
+            ...(prev.mcpServers ?? {}),
+            [id]: { ...target, deletedAt: now, updatedAt: now },
+          },
+        };
+      });
+      pushToast('已移除 MCP 服务', 'info');
+    },
+    [persistWorkspace, pushToast],
+  );
+
+  const updateMcpSecret = useCallback(
+    (serverId: string, token: string) => {
+      updateSettings((prev) => ({
+        ...prev,
+        mcpSecrets: {
+          ...(prev.mcpSecrets ?? {}),
+          [serverId]: token,
+        },
+      }));
+    },
+    [updateSettings],
+  );
+
   const addMemory = useCallback(
     (content: string, category: UserMemory['category']) => {
       const trimmed = content.trim();
@@ -588,7 +662,10 @@ export function useAppStore() {
       const executedToolsUi: ToolCallRecord[] = [];
       const extraTurnMessages: RawApiMessage[] = [];
       const activeTools = settings.enableAgentTools
-        ? buildActiveAgentToolsSpec(Object.values(workspace.userPlugins ?? {}))
+        ? buildActiveAgentToolsSpec(
+            Object.values(workspace.userPlugins ?? {}),
+            Object.values(workspace.mcpServers ?? {}),
+          )
         : undefined;
 
       const patchAssistant = () => {
@@ -1146,6 +1223,10 @@ export function useAppStore() {
     deleteUserPlugin,
     updatePluginSetting,
     updatePluginSecret,
+    upsertMcpServer,
+    toggleMcpServer,
+    deleteMcpServer,
+    updateMcpSecret,
     pluginBridge,
     sendMessage,
     regenerateLastAssistant,

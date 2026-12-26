@@ -1,4 +1,5 @@
 import {
+  callMcpTool,
   extractJsonByPath,
   hasPluginPermission,
   interpolatePluginTemplate,
@@ -7,6 +8,8 @@ import {
   resolvePluginEffectiveSettings,
   retrieveKnowledgePassages,
   type AppSettings,
+  type McpServerConfig,
+  type McpToolSnapshot,
   type PluginDeclarativeTool,
   type UserComponentPlugin,
   type UserMemory,
@@ -141,12 +144,39 @@ function listEnabledPluginTools(
   return out;
 }
 
+function listEnabledMcpTools(
+  mcpServers?: McpServerConfig[],
+  existingNames: Set<string> = new Set(BUILTIN_TOOL_NAMES),
+): Array<{ exposedName: string; tool: McpToolSnapshot; server: McpServerConfig }> {
+  if (!mcpServers?.length) return [];
+  const seen = new Set(existingNames);
+  const out: Array<{ exposedName: string; tool: McpToolSnapshot; server: McpServerConfig }> = [];
+
+  for (const server of mcpServers) {
+    if (server.deletedAt || !server.enabled || !Array.isArray(server.tools)) continue;
+    const prefix = server.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6) || 'mcp';
+    for (const tool of server.tools) {
+      const clean = tool.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+      if (!clean) continue;
+      const exposedName = seen.has(clean) ? `mcp_${prefix}_${clean}` : clean;
+      if (seen.has(exposedName)) continue;
+      seen.add(exposedName);
+      out.push({ exposedName, tool, server });
+    }
+  }
+  return out;
+}
+
 /**
- * Builds the full OpenAI-compatible `tools` array combining built-in Forma tools
- * and declarative tools registered by enabled user plugins.
+ * Builds the full OpenAI-compatible `tools` array combining built-in Forma tools,
+ * declarative tools registered by enabled user plugins, and discovered MCP server tools.
  */
-export function buildActiveAgentToolsSpec(userPlugins?: UserComponentPlugin[]): unknown[] {
-  const pluginSpecs = listEnabledPluginTools(userPlugins).map(({ tool, plugin }) => ({
+export function buildActiveAgentToolsSpec(
+  userPlugins?: UserComponentPlugin[],
+  mcpServers?: McpServerConfig[],
+): unknown[] {
+  const pluginEntries = listEnabledPluginTools(userPlugins);
+  const pluginSpecs = pluginEntries.map(({ tool, plugin }) => ({
     type: 'function',
     function: {
       name: tool.name,
@@ -162,7 +192,22 @@ export function buildActiveAgentToolsSpec(userPlugins?: UserComponentPlugin[]): 
             },
     },
   }));
-  return [...FORMA_AGENT_TOOLS_SPEC, ...pluginSpecs];
+  const usedNames = new Set<string>([
+    ...BUILTIN_TOOL_NAMES,
+    ...pluginEntries.map((e) => e.tool.name),
+  ]);
+  const mcpSpecs = listEnabledMcpTools(mcpServers, usedNames).map(({ exposedName, tool, server }) => ({
+    type: 'function',
+    function: {
+      name: exposedName,
+      description: `[MCP: ${server.name}] ${tool.description}`,
+      parameters:
+        tool.inputSchema && typeof tool.inputSchema === 'object'
+          ? tool.inputSchema
+          : { type: 'object', properties: {} },
+    },
+  }));
+  return [...FORMA_AGENT_TOOLS_SPEC, ...pluginSpecs, ...mcpSpecs];
 }
 
 /**
@@ -388,21 +433,51 @@ export async function executeFormaAgentTool(
     default: {
       const pluginTools = listEnabledPluginTools(Object.values(ctx.workspace.userPlugins ?? {}));
       const matched = pluginTools.find((item) => item.tool.name === name);
-      if (!matched) {
-        return {
-          payloadForModel: JSON.stringify({ error: `Unknown tool: ${name}` }),
-          summaryForUi: `未知工具：${name}`,
-        };
+      if (matched) {
+        const { tool, plugin } = matched;
+        const effectiveSettings = resolvePluginEffectiveSettings(
+          plugin,
+          ctx.workspace.pluginSettings?.[plugin.id]?.values,
+          ctx.settings?.pluginSecrets?.[plugin.id],
+          true,
+        );
+        return runDeclarativePluginTool(plugin, tool, args, effectiveSettings);
       }
 
-      const { tool, plugin } = matched;
-      const effectiveSettings = resolvePluginEffectiveSettings(
-        plugin,
-        ctx.workspace.pluginSettings?.[plugin.id]?.values,
-        ctx.settings?.pluginSecrets?.[plugin.id],
-        true,
-      );
-      return runDeclarativePluginTool(plugin, tool, args, effectiveSettings);
+      const usedNames = new Set<string>([
+        ...BUILTIN_TOOL_NAMES,
+        ...pluginTools.map((e) => e.tool.name),
+      ]);
+      const mcpTools = listEnabledMcpTools(Object.values(ctx.workspace.mcpServers ?? {}), usedNames);
+      const matchedMcp = mcpTools.find((item) => item.exposedName === name);
+      if (matchedMcp) {
+        const { server, tool } = matchedMcp;
+        try {
+          const mcpRes = await callMcpTool(server.url, tool.name, args, {
+            authToken: ctx.settings?.mcpSecrets?.[server.id],
+            proxyServerUrl: server.useServerProxy ? ctx.settings?.serverSync.serverUrl : undefined,
+            proxyAuthToken: server.useServerProxy ? ctx.settings?.serverSync.authToken : undefined,
+          });
+          const clipped = mcpRes.text.slice(0, 6000);
+          return {
+            payloadForModel: clipped,
+            summaryForUi: mcpRes.ok
+              ? `MCP「${server.name}」执行 ${tool.name} 成功`
+              : `MCP 工具返回错误：${clipped.slice(0, 36)}`,
+          };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          return {
+            payloadForModel: JSON.stringify({ ok: false, error: msg }),
+            summaryForUi: `MCP 调用失败：${msg.slice(0, 36)}`,
+          };
+        }
+      }
+
+      return {
+        payloadForModel: JSON.stringify({ error: `Unknown tool: ${name}` }),
+        summaryForUi: `未知工具：${name}`,
+      };
     }
   }
 }

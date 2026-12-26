@@ -7,10 +7,10 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Search,
-  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
+import { FormaLogo } from './FormaLogo.js';
 import {
   desktopWindowHideToTray,
   desktopWindowMinimize,
@@ -100,9 +100,7 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
         </button>
 
         <div className="flex items-center gap-2 min-w-0 pointer-events-none">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-950 shadow-2xs">
-            <Sparkles className="h-3 w-3" />
-          </span>
+          <FormaLogo className="h-5 w-5 shrink-0 drop-shadow-xs" />
           <span className="text-[12px] font-semibold tracking-[-0.02em] text-zinc-900 dark:text-zinc-100">
             Forma
           </span>

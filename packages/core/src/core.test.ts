@@ -11,6 +11,7 @@ import {
   parseFormaPluginJson,
   parseFormaPluginRegistryJson,
   parseIntelligentContent,
+  parseMcpResponsePayload,
   PLUGIN_MARKETPLACE_TEMPLATES,
   repairPartialJson,
   resolvePluginEffectiveSettings,
@@ -463,5 +464,33 @@ describe('Forma plugin package (.forma-plugin.json) & official marketplace templ
       expect(tpl.slashCommands && tpl.slashCommands.length).toBeGreaterThan(0);
       expect(tpl.slashCommands?.[0].cmd.startsWith('/')).toBe(true);
     }
+  });
+
+  it('parses MCP JSON-RPC direct and SSE payloads and merges mcpServers across devices', () => {
+    const direct = parseMcpResponsePayload('{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"ping"}]}}', 'application/json');
+    expect(direct.result?.tools).toHaveLength(1);
+
+    const sse = parseMcpResponsePayload(
+      'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"pong"}]}}\n\n',
+      'text/event-stream',
+    );
+    expect(sse.id).toBe(2);
+
+    const a = createEmptyWorkspace();
+    const b = createEmptyWorkspace();
+    b.mcpServers = {
+      'mcp-1': {
+        id: 'mcp-1',
+        name: 'Local MCP',
+        url: 'http://localhost:3100/mcp',
+        enabled: true,
+        useServerProxy: false,
+        tools: [{ name: 'ping', description: 'Ping' }],
+        createdAt: '2026-12-26T00:00:00Z',
+        updatedAt: '2026-12-26T01:00:00Z',
+      },
+    };
+    const merged = mergeWorkspaces(a, b);
+    expect(merged.merged.mcpServers?.['mcp-1']?.tools?.[0].name).toBe('ping');
   });
 });
