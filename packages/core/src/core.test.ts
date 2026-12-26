@@ -1,0 +1,378 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildDeepSeekChatPayload,
+  buildStaticSystemPrompt,
+  createEmptyWorkspace,
+  createFlashcardRecord,
+  mergeWorkspaces,
+  parseFormaPluginJson,
+  parseIntelligentContent,
+  PLUGIN_MARKETPLACE_TEMPLATES,
+  repairPartialJson,
+  retrieveKnowledgePassages,
+  scheduleFlashcard,
+} from './index.js';
+
+describe('Intelligent UI streaming parser', () => {
+  it('parses interleaved markdown and completed widgets', () => {
+    const content = [
+      'Here is your study plan:',
+      '```iui:checklist',
+      '{"title":"Daily Plan","items":[{"id":"1","text":"Read chapter 1","done":false}]}',
+      '```',
+      'Let me know once finished!',
+    ].join('\n');
+
+    const segments = parseIntelligentContent(content, 'm1');
+    expect(segments).toHaveLength(3);
+    expect(segments[0]).toEqual({ kind: 'markdown', content: 'Here is your study plan:' });
+    expect(segments[1].kind).toBe('widget');
+    if (segments[1].kind === 'widget') {
+      expect(segments[1].id).toBe('m1:w0');
+      expect(segments[1].status).toBe('complete');
+      expect(segments[1].widgetType).toBe('checklist');
+      expect(segments[1].title).toBe('Daily Plan');
+    }
+    expect(segments[2]).toEqual({ kind: 'markdown', content: 'Let me know once finished!' });
+  });
+
+  it('repairs partial JSON while streaming', () => {
+    const partial = '```iui:checklist\n{"title":"Streaming Plan","items":[{"id":"a","text":"Step 1"';
+    const segments = parseIntelligentContent(partial, 'm2');
+    expect(segments).toHaveLength(1);
+    const seg = segments[0];
+    expect(seg.kind).toBe('widget');
+    if (seg.kind === 'widget') {
+      expect(seg.status).toBe('streaming');
+      expect(seg.title).toBe('Streaming Plan');
+    }
+  });
+
+  it('repairs trailing commas and incomplete keys', () => {
+    const repaired = repairPartialJson('{"title":"Test","items":[1, 2,');
+    expect(JSON.parse(repaired)).toEqual({ title: 'Test', items: [1, 2] });
+  });
+});
+
+describe('DeepSeek V4/V4.1 payload builder', () => {
+  it('uses thinking & reasoning_effort and omits temperature when thinking is enabled', () => {
+    const payload = buildDeepSeekChatPayload({
+      config: {
+        providerId: 'deepseek',
+        apiKey: 'sk-test',
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-flash',
+        thinkingEnabled: true,
+        reasoningEffort: 'high',
+        temperature: 0.7,
+      },
+      systemPrompt: 'STATIC_SYSTEM',
+      dynamicContext: 'DYNAMIC_TODAY',
+      messages: [
+        {
+          id: 'u1',
+          role: 'user',
+          content: 'Solve this',
+          attachments: [
+            {
+              id: 'img1',
+              name: 'math.png',
+              mimeType: 'image/png',
+              dataUrl: 'data:image/png;base64,AAAA',
+            },
+          ],
+          createdAt: '2026-12-26T00:00:00Z',
+          updatedAt: '2026-12-26T00:00:00Z',
+        },
+      ],
+    });
+
+    expect(payload.model).toBe('deepseek-flash');
+    expect(payload.thinking).toEqual({ type: 'enabled' });
+    expect(payload.reasoning_effort).toBe('high');
+    expect(payload.temperature).toBeUndefined();
+
+    const msgs = payload.messages as Array<{ role: string; content: unknown }>;
+    // Static system prompt MUST stay at index 0 for DeepSeek Context Cache
+    expect(msgs[0]).toEqual({ role: 'system', content: 'STATIC_SYSTEM' });
+    expect(msgs[1]).toEqual({ role: 'system', content: 'DYNAMIC_TODAY' });
+    expect(Array.isArray(msgs[2].content)).toBe(true);
+  });
+
+  it('disables thinking cleanly and includes temperature', () => {
+    const payload = buildDeepSeekChatPayload({
+      config: {
+        providerId: 'deepseek',
+        apiKey: 'sk-test',
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-v4-pro',
+        thinkingEnabled: false,
+        reasoningEffort: 'none',
+        temperature: 0.4,
+      },
+      systemPrompt: 'STATIC',
+      messages: [
+        {
+          id: 'u1',
+          role: 'user',
+          content: 'Hello',
+          createdAt: '2026-12-26T00:00:00Z',
+          updatedAt: '2026-12-26T00:00:00Z',
+        },
+      ],
+    });
+
+    expect(payload.thinking).toEqual({ type: 'disabled' });
+    expect(payload.temperature).toBe(0.4);
+  });
+});
+
+describe('FSRS spaced repetition & workspace sync merge', () => {
+  it('increases interval on Good/Easy ratings and resets on Again', () => {
+    const now = new Date('2026-12-26T12:00:00Z');
+    const card = createFlashcardRecord({
+      id: 'fc1',
+      deck: 'Math',
+      front: '2+2',
+      back: '4',
+      now,
+    });
+
+    const good = scheduleFlashcard(card, 3, now);
+    expect(good.reps).toBe(1);
+    expect(new Date(good.dueAt).getTime()).toBeGreaterThan(now.getTime() + 24 * 3600 * 1000);
+
+    const again = scheduleFlashcard(good, 1, now);
+    expect(again.lapses).toBe(1);
+    expect(new Date(again.dueAt).getTime()).toBeLessThan(now.getTime() + 30 * 60 * 1000);
+  });
+
+  it('merges workspaces deterministically using latest updatedAt', () => {
+    const local = createEmptyWorkspace();
+    const remote = createEmptyWorkspace();
+
+    local.memories['m1'] = {
+      id: 'm1',
+      content: 'Old local',
+      category: 'fact',
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-20T00:00:00Z',
+    };
+    remote.memories['m1'] = {
+      id: 'm1',
+      content: 'Newer remote',
+      category: 'fact',
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-25T00:00:00Z',
+    };
+    local.memories['m2'] = {
+      id: 'm2',
+      content: 'Local only',
+      category: 'goal',
+      createdAt: '2026-12-26T00:00:00Z',
+      updatedAt: '2026-12-26T00:00:00Z',
+    };
+
+    const res = mergeWorkspaces(local, remote);
+    expect(res.merged.memories['m1'].content).toBe('Newer remote');
+    expect(res.merged.memories['m2'].content).toBe('Local only');
+    expect(res.pulledCount).toBe(1);
+    expect(res.pushedCount).toBe(1);
+  });
+});
+
+describe('Local BM25 Knowledge Base & new IUI widgets', () => {
+  it('retrieves relevant Chinese and English passages accurately', () => {
+    const docs = [
+      {
+        id: 'd1',
+        title: '操作系统笔记',
+        sourceType: 'markdown' as const,
+        content: '虚拟内存采用分页机制，通过页表将虚拟地址映射到物理页框。当发生缺页中断时触发页面置换算法，如 LRU 或 Clock 算法。',
+        charCount: 60,
+        tags: ['OS'],
+        createdAt: '2026-12-26T00:00:00Z',
+        updatedAt: '2026-12-26T00:00:00Z',
+      },
+      {
+        id: 'd2',
+        title: '食谱备忘',
+        sourceType: 'text' as const,
+        content: '番茄炒蛋需要三个鸡蛋、两个熟透的西红柿、少许白糖和葱花。',
+        charCount: 30,
+        tags: ['Life'],
+        createdAt: '2026-12-26T00:00:00Z',
+        updatedAt: '2026-12-26T00:00:00Z',
+      },
+    ];
+
+    const hits = retrieveKnowledgePassages('缺页中断和 LRU 页面置换是什么？', docs, 2);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0].docId).toBe('d1');
+  });
+
+  it('parses steps and habit widgets cleanly and appends component plugin prompts', () => {
+    const content = [
+      '```iui:steps',
+      '{"title":"推导","steps":[{"id":"s1","title":"第一步","content":"$x^2=4$"}]}',
+      '```',
+      '```iui:habit',
+      '{"title":"打卡","habits":[{"id":"h1","name":"背单词"}]}',
+      '```',
+    ].join('\n');
+
+    const segs = parseIntelligentContent(content, 'm9');
+    expect(segs).toHaveLength(2);
+    expect(segs[0].kind === 'widget' && segs[0].widgetType).toBe('steps');
+    expect(segs[1].kind === 'widget' && segs[1].widgetType).toBe('habit');
+
+    const prompt = buildStaticSystemPrompt([
+      {
+        id: 'custom-weather',
+        name: 'Weather Card',
+        widgetType: 'weather',
+        promptInstruction: 'Emit weather JSON',
+      },
+    ]);
+    expect(prompt).toContain('iui:weather');
+  });
+});
+
+describe('DeepSeek V4 multi-turn tool calling & user plugin sync', () => {
+  it('preserves assistant reasoning_content when tools are active and appends extra tool loop turns', () => {
+    const payload = buildDeepSeekChatPayload({
+      config: {
+        providerId: 'deepseek',
+        apiKey: 'sk-test',
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-flash',
+        thinkingEnabled: true,
+        reasoningEffort: 'high',
+        temperature: 0.7,
+      },
+      systemPrompt: 'STATIC_SYS',
+      tools: [{ type: 'function', function: { name: 'save_memory', parameters: {} } }],
+      messages: [
+        {
+          id: 'u1',
+          role: 'user',
+          content: '记住我在备考英语六级',
+          createdAt: '2026-12-26T00:00:00Z',
+          updatedAt: '2026-12-26T00:00:00Z',
+        },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '好的，我记下了。',
+          reasoningContent: 'User wants to remember CET-6 goal.',
+          createdAt: '2026-12-26T00:00:01Z',
+          updatedAt: '2026-12-26T00:00:01Z',
+        },
+        {
+          id: 'u2',
+          role: 'user',
+          content: '帮我规划今天的复习',
+          createdAt: '2026-12-26T00:00:02Z',
+          updatedAt: '2026-12-26T00:00:02Z',
+        },
+      ],
+      extraTurnMessages: [
+        {
+          role: 'assistant',
+          content: null,
+          reasoning_content: 'Calling get_study_summary first',
+          tool_calls: [
+            { id: 'tc1', type: 'function', function: { name: 'get_study_summary', arguments: '{}' } },
+          ],
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'tc1',
+          content: '{"dueFlashcards":5}',
+        },
+      ],
+    });
+
+    const msgs = payload.messages as Array<Record<string, unknown>>;
+    expect(msgs[2].reasoning_content).toBe('User wants to remember CET-6 goal.');
+    expect(msgs[msgs.length - 2].reasoning_content).toBe('Calling get_study_summary first');
+    expect(msgs[msgs.length - 1]).toEqual({
+      role: 'tool',
+      tool_call_id: 'tc1',
+      content: '{"dueFlashcards":5}',
+    });
+  });
+
+  it('merges userPlugins cleanly across devices', () => {
+    const a = createEmptyWorkspace();
+    const b = createEmptyWorkspace();
+    b.userPlugins = {
+      'tpl-kanban': {
+        id: 'tpl-kanban',
+        name: 'Kanban',
+        widgetType: 'kanban',
+        description: 'Board',
+        enabled: true,
+        promptInstruction: 'Emit kanban',
+        templateHtml: '<html></html>',
+        createdAt: '2026-12-26T00:00:00Z',
+        updatedAt: '2026-12-26T01:00:00Z',
+      },
+    };
+    const res = mergeWorkspaces(a, b);
+    expect(res.merged.userPlugins?.['tpl-kanban']?.widgetType).toBe('kanban');
+    expect(res.pulledCount).toBe(1);
+  });
+});
+
+describe('Forma plugin package (.forma-plugin.json) & official marketplace templates', () => {
+  it('validates and normalizes a valid .forma-plugin.json package with slash commands and tools', () => {
+    const raw = JSON.stringify({
+      name: '  词典速查卡  ',
+      widgetType: 'Dict_Card!',
+      description: '支持查词并展示卡片',
+      templateHtml: '<html><body>ok</body></html>',
+      sampleData: { word: 'forma' },
+      slashCommands: [
+        { cmd: '/dict', title: '查词卡', desc: '查词', prefix: '查词：' },
+      ],
+      tools: [
+        { name: 'lookup_word', description: 'Lookup dictionary', endpointUrl: 'https://api.example.com/dict' },
+      ],
+    });
+
+    const parsed = parseFormaPluginJson(raw);
+    expect(parsed.widgetType).toBe('dict_card');
+    expect(parsed.name).toBe('词典速查卡');
+    expect(parsed.version).toBe('1.0.0');
+    expect(parsed.slashCommands).toHaveLength(1);
+    expect(parsed.tools).toHaveLength(1);
+    expect(parsed.sampleData).toEqual({ word: 'forma' });
+  });
+
+  it('rejects plugin JSON missing required fields', () => {
+    expect(() => parseFormaPluginJson(JSON.stringify({ name: 'NoType', templateHtml: '<div/>' }))).toThrow(
+      /widgetType/,
+    );
+    expect(() => parseFormaPluginJson(JSON.stringify({ widgetType: 'demo', templateHtml: '<div/>' }))).toThrow(
+      /name/,
+    );
+    expect(() => parseFormaPluginJson(JSON.stringify({ name: 'Demo', widgetType: 'demo' }))).toThrow(
+      /templateHtml/,
+    );
+  });
+
+  it('ships 5 official marketplace plugins with valid schema, sampleData, and slash commands', () => {
+    expect(PLUGIN_MARKETPLACE_TEMPLATES).toHaveLength(5);
+    const seenTypes = new Set<string>();
+    for (const tpl of PLUGIN_MARKETPLACE_TEMPLATES) {
+      expect(tpl.widgetType).toMatch(/^[a-z0-9_-]+$/);
+      expect(seenTypes.has(tpl.widgetType)).toBe(false);
+      seenTypes.add(tpl.widgetType);
+      expect(tpl.templateHtml).toContain('window.__FORMA_DATA__');
+      expect(tpl.sampleData).toBeTruthy();
+      expect(tpl.slashCommands && tpl.slashCommands.length).toBeGreaterThan(0);
+      expect(tpl.slashCommands?.[0].cmd.startsWith('/')).toBe(true);
+    }
+  });
+});

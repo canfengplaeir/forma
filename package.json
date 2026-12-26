@@ -1,0 +1,23 @@
+{
+  "name": "forma",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Forma — Open-source Intelligent UI personal assistant & interactive learning studio",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "plugins/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "npm run dev --workspace=@forma/server",
+    "dev:web": "npm run dev --workspace=@forma/web",
+    "dev:tauri": "npm run dev:windows --workspace=@forma/desktop",
+    "build:windows": "npm run build:windows --workspace=@forma/desktop",
+    "build": "npm run build --workspace=@forma/core && npm run build --workspace=@forma/ui-engine && npm run build --workspace=@forma/plugin-sync-server && npm run build --workspace=@forma/plugin-sync-git && npm run build --workspace=@forma/plugin-sync-webdav && npm run build --workspace=@forma/plugin-sync-obsidian && npm run build --workspace=@forma/server && npm run build --workspace=@forma/web",
+    "start": "npm run start --workspace=@forma/server",
+    "test": "npm run test --workspace=@forma/core && npm run test --workspace=@forma/ui-engine && npm run test --workspace=@forma/server",
+    "typecheck": "npm run typecheck --workspace=@forma/core && npm run typecheck --workspace=@forma/ui-engine && npm run typecheck --workspace=@forma/plugin-sync-server && npm run typecheck --workspace=@forma/plugin-sync-git && npm run typecheck --workspace=@forma/plugin-sync-webdav && npm run typecheck --workspace=@forma/plugin-sync-obsidian && npm run typecheck --workspace=@forma/server && npm run typecheck --workspace=@forma/web"
+  }
+}

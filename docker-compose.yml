@@ -1,0 +1,15 @@
+services:
+  forma:
+    build: .
+    container_name: forma
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - FORMA_HOST=::
+      - FORMA_PORT=8787
+      # 强烈建议在 .env 中设置访问令牌与（可选）服务端默认 DeepSeek API Key
+      - FORMA_AUTH_TOKEN=${FORMA_AUTH_TOKEN:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+    volumes:
+      - ./data:/app/data

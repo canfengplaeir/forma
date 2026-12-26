@@ -1,0 +1,97 @@
+name: Release (Windows & Android)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm install
+      - run: npm run build
+      - name: Build Windows Tauri v2 installer
+        run: npm run build:windows --workspace=@forma/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forma-windows-installer
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - name: Configure Android SDK & NDK
+        run: |
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR=$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using ANDROID_HOME=$ANDROID_HOME, NDK_HOME=$NDK_DIR"
+      - run: npm install
+      - run: npm run build
+      - name: Initialize, Patch & Build Android APK (Tauri v2)
+        run: |
+          npm run android:init --workspace=@forma/desktop -- --ci
+          node scripts/patch-android-manifest.mjs
+          npm run build:android --workspace=@forma/desktop -- --apk --target aarch64
+      - name: Sign Android APK for direct sideload installation
+        run: |
+          mkdir -p release-apks
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
+          keytool -genkeypair -v -keystore /tmp/forma-ci.keystore -alias forma \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass forma123 -keypass forma123 \
+            -dname "CN=Forma,OU=OpenSource,O=Forma,L=Cloud,S=Cloud,C=CN"
+          APK_SRC=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$APK_SRC" /tmp/forma-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks /tmp/forma-ci.keystore --ks-key-alias forma \
+            --ks-pass pass:forma123 --key-pass pass:forma123 \
+            --out release-apks/Forma-android-arm64.apk /tmp/forma-aligned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forma-android-apk
+          path: release-apks/Forma-android-arm64.apk
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/forma-windows-installer/**/*.exe
+            artifacts/forma-windows-installer/**/*.msi
+            artifacts/forma-android-apk/*.apk

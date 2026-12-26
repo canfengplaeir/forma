@@ -1,0 +1,400 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  BookMarked,
+  BookOpen,
+  Brain,
+  GraduationCap,
+  LayoutGrid,
+  MessageSquare,
+  Moon,
+  Pin,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
+import type { Conversation, ErrorNote, KnowledgeDoc, UserMemory } from '@forma/core';
+import type { ActiveTab } from '../store/useAppStore.js';
+
+interface CommandAction {
+  id: string;
+  group: string;
+  label: string;
+  hint?: string;
+  searchText?: string;
+  icon: React.ReactNode;
+  run: () => void;
+}
+
+interface CommandPaletteProps {
+  open: boolean;
+  onClose: () => void;
+  conversations: Conversation[];
+  knowledgeDocs?: KnowledgeDoc[];
+  errorNotes?: ErrorNote[];
+  memories?: UserMemory[];
+  isDark: boolean;
+  thinkingEnabled: boolean;
+  onNewChat: () => void;
+  onLoadDemo: () => void;
+  onSelectConversation: (id: string) => void;
+  onNavigate: (tab: ActiveTab) => void;
+  onToggleTheme: () => void;
+  onToggleThinking: () => void;
+  onQuickSync: () => void;
+}
+
+function buildSnippet(text: string, q: string): string {
+  const lower = text.toLowerCase();
+  const idx = lower.indexOf(q);
+  if (idx === -1) return text.slice(0, 40);
+  const start = Math.max(0, idx - 12);
+  const end = Math.min(text.length, idx + q.length + 28);
+  return `${start > 0 ? '…' : ''}${text.slice(start, end).replace(/\s+/g, ' ')}${end < text.length ? '…' : ''}`;
+}
+
+export const CommandPalette: React.FC<CommandPaletteProps> = ({
+  open,
+  onClose,
+  conversations,
+  knowledgeDocs = [],
+  errorNotes = [],
+  memories = [],
+  isDark,
+  thinkingEnabled,
+  onNewChat,
+  onLoadDemo,
+  onSelectConversation,
+  onNavigate,
+  onToggleTheme,
+  onToggleThinking,
+  onQuickSync,
+}) => {
+  const [query, setQuery] = useState('');
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setSelectedIdx(0);
+      setTimeout(() => inputRef.current?.focus(), 20);
+    }
+  }, [open]);
+
+  const baseActions = useMemo<CommandAction[]>(
+    () => [
+      {
+        id: 'new-chat',
+        group: '快捷操作',
+        label: '新建空白对话',
+        hint: 'Chat',
+        icon: <Plus className="h-4 w-4" />,
+        run: onNewChat,
+      },
+      {
+        id: 'load-demo',
+        group: '快捷操作',
+        label: '载入 Intelligent UI 交互演示',
+        hint: '无需 API Key',
+        icon: <Sparkles className="h-4 w-4" />,
+        run: onLoadDemo,
+      },
+      {
+        id: 'toggle-thinking',
+        group: '快捷操作',
+        label: thinkingEnabled ? '关闭 DeepSeek 深度思考模式' : '开启 DeepSeek 深度思考模式',
+        hint: 'Thinking',
+        icon: <Brain className="h-4 w-4" />,
+        run: onToggleThinking,
+      },
+      {
+        id: 'toggle-theme',
+        group: '快捷操作',
+        label: isDark ? '切换为暖纸浅色主题' : '切换为黑曜石深色主题',
+        hint: 'Theme',
+        icon: isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />,
+        run: onToggleTheme,
+      },
+      {
+        id: 'quick-sync',
+        group: '快捷操作',
+        label: '立即跨端同步数据',
+        hint: 'Sync',
+        icon: <RefreshCw className="h-4 w-4" />,
+        run: onQuickSync,
+      },
+      {
+        id: 'nav-chat',
+        group: '导航切换',
+        label: '前往：智能对话',
+        icon: <MessageSquare className="h-4 w-4" />,
+        run: () => onNavigate('chat'),
+      },
+      {
+        id: 'nav-workspace',
+        group: '导航切换',
+        label: '前往：我的工作台（已钉选工具与记忆）',
+        icon: <LayoutGrid className="h-4 w-4" />,
+        run: () => onNavigate('workspace'),
+      },
+      {
+        id: 'nav-study',
+        group: '导航切换',
+        label: '前往：复习中心（FSRS 闪卡、错题本与知识库）',
+        icon: <GraduationCap className="h-4 w-4" />,
+        run: () => onNavigate('study'),
+      },
+      {
+        id: 'nav-settings',
+        group: '导航切换',
+        label: '前往：设置与插件中心',
+        icon: <Settings className="h-4 w-4" />,
+        run: () => onNavigate('settings'),
+      },
+    ],
+    [
+      isDark,
+      onLoadDemo,
+      onNavigate,
+      onNewChat,
+      onQuickSync,
+      onToggleTheme,
+      onToggleThinking,
+      thinkingEnabled,
+    ],
+  );
+
+  const filtered = useMemo<CommandAction[]>(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) {
+      const recentConvs: CommandAction[] = conversations.slice(0, 8).map((c) => ({
+        id: `conv-${c.id}`,
+        group: c.pinned ? '置顶会话' : '历史会话',
+        label: c.title,
+        hint: `${c.messages.length} 条消息`,
+        icon: c.pinned ? (
+          <Pin className="h-3.5 w-3.5 text-amber-500" />
+        ) : (
+          <MessageSquare className="h-4 w-4 opacity-60" />
+        ),
+        run: () => onSelectConversation(c.id),
+      }));
+      return [...baseActions, ...recentConvs];
+    }
+
+    const hits: CommandAction[] = [];
+
+    // 1. Matching commands
+    for (const a of baseActions) {
+      if (
+        a.label.toLowerCase().includes(q) ||
+        a.group.toLowerCase().includes(q) ||
+        (a.hint && a.hint.toLowerCase().includes(q))
+      ) {
+        hits.push(a);
+      }
+    }
+
+    // 2. Full-text search across all Conversations (title + message snippets)
+    for (const c of conversations) {
+      const titleHit = c.title.toLowerCase().includes(q);
+      const matchedMsg = !titleHit
+        ? c.messages.find((m) => m.content.toLowerCase().includes(q))
+        : undefined;
+      if (titleHit || matchedMsg) {
+        hits.push({
+          id: `conv-${c.id}`,
+          group: '会话全文',
+          label: c.title,
+          hint: matchedMsg ? buildSnippet(matchedMsg.content, q) : `${c.messages.length} 条消息`,
+          icon: <MessageSquare className="h-4 w-4 text-blue-500" />,
+          run: () => onSelectConversation(c.id),
+        });
+      }
+    }
+
+    // 3. Search Local Knowledge Base docs
+    for (const doc of knowledgeDocs) {
+      if (doc.deletedAt) continue;
+      const hitTitle = doc.title.toLowerCase().includes(q);
+      const hitContent = !hitTitle && doc.content.toLowerCase().includes(q);
+      if (hitTitle || hitContent) {
+        hits.push({
+          id: `doc-${doc.id}`,
+          group: '知识库',
+          label: doc.title,
+          hint: hitContent ? buildSnippet(doc.content, q) : doc.sourceType.toUpperCase(),
+          icon: <BookMarked className="h-4 w-4 text-emerald-500" />,
+          run: () => onNavigate('study'),
+        });
+      }
+    }
+
+    // 4. Search Error Notebook items
+    for (const err of errorNotes) {
+      if (err.deletedAt) continue;
+      if (
+        err.topic.toLowerCase().includes(q) ||
+        err.question.toLowerCase().includes(q) ||
+        (err.explanation && err.explanation.toLowerCase().includes(q))
+      ) {
+        hits.push({
+          id: `err-${err.id}`,
+          group: '错题本',
+          label: err.question,
+          hint: `${err.topic}${err.mastered ? ' · 已掌握' : ' · 待攻克'}`,
+          icon: <BookOpen className="h-4 w-4 text-rose-500" />,
+          run: () => onNavigate('study'),
+        });
+      }
+    }
+
+    // 5. Search Long-Term Memories
+    for (const mem of memories) {
+      if (mem.deletedAt) continue;
+      if (mem.content.toLowerCase().includes(q) || mem.category.toLowerCase().includes(q)) {
+        hits.push({
+          id: `mem-${mem.id}`,
+          group: '长期记忆',
+          label: mem.content,
+          hint: mem.category,
+          icon: <Sparkles className="h-4 w-4 text-amber-500" />,
+          run: () => onNavigate('workspace'),
+        });
+      }
+    }
+
+    return hits.slice(0, 30);
+  }, [
+    baseActions,
+    conversations,
+    errorNotes,
+    knowledgeDocs,
+    memories,
+    onNavigate,
+    onSelectConversation,
+    query,
+  ]);
+
+  useEffect(() => {
+    setSelectedIdx(0);
+  }, [query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIdx((i) => (filtered.length > 0 ? (i + 1) % filtered.length : 0));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIdx((i) =>
+          filtered.length > 0 ? (i - 1 + filtered.length) % filtered.length : 0,
+        );
+      } else if (e.key === 'Enter' && filtered[selectedIdx]) {
+        e.preventDefault();
+        filtered[selectedIdx].run();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [filtered, onClose, open, selectedIdx]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.14 }}
+          onClick={onClose}
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 backdrop-blur-sm pt-[12vh] px-4"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: -8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -8 }}
+            transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl overflow-hidden rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/95 dark:bg-[#16181D]/95 backdrop-blur-xl shadow-2xl"
+          >
+            <div className="flex items-center gap-3 border-b border-black/[0.06] dark:border-white/[0.07] px-4 py-3.5">
+              <Search className="h-4 w-4 text-zinc-400" />
+              <input
+                ref={inputRef}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="全局搜索：命令、对话全文、知识库、错题本、长期记忆..."
+                className="flex-1 bg-transparent text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+              />
+              <kbd className="rounded-md border border-black/[0.08] dark:border-white/[0.1] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                ESC
+              </kbd>
+            </div>
+
+            <div className="max-h-96 overflow-y-auto p-2">
+              {filtered.length === 0 ? (
+                <p className="py-8 text-center text-xs text-zinc-400">
+                  未找到匹配的命令、会话、知识库或记忆
+                </p>
+              ) : (
+                filtered.map((item, idx) => {
+                  const active = idx === selectedIdx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onMouseEnter={() => setSelectedIdx(idx)}
+                      onClick={() => {
+                        item.run();
+                        onClose();
+                      }}
+                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
+                          : 'text-zinc-700 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span className="shrink-0 opacity-85">{item.icon}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-medium">{item.label}</span>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.2 text-[9.5px] font-medium ${
+                              active
+                                ? 'bg-white/20 text-white dark:bg-black/15 dark:text-zinc-900'
+                                : 'bg-black/[0.05] text-zinc-500 dark:bg-white/[0.08] dark:text-zinc-400'
+                            }`}
+                          >
+                            {item.group}
+                          </span>
+                        </div>
+                        {item.hint && (
+                          <div
+                            className={`mt-0.5 truncate text-[10.5px] ${
+                              active ? 'opacity-75' : 'text-zinc-400'
+                            }`}
+                          >
+                            {item.hint}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};

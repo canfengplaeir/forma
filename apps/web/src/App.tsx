@@ -1,0 +1,887 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Check,
+  Command,
+  Download,
+  GraduationCap,
+  LayoutGrid,
+  Menu,
+  MessageSquare,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pencil,
+  Pin,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Sparkles,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { Conversation } from '@forma/core';
+import { isCardDue } from '@forma/core';
+import { formaPluginRegistry, useAppStore, type ActiveTab } from './store/useAppStore.js';
+import { ChatView } from './components/ChatView.js';
+import { WorkspaceView } from './components/WorkspaceView.js';
+import { StudyView } from './components/StudyView.js';
+import { SettingsView } from './components/SettingsView.js';
+import { ToastContainer } from './components/ToastContainer.js';
+import { CommandPalette } from './components/CommandPalette.js';
+import { decodePairingHash } from './components/MobileConnectPanel.js';
+import {
+  sendNativeNotification,
+  subscribeTauriTrayEvents,
+} from './services/tauriBridge.js';
+
+function groupConversationsByDate(list: Conversation[]) {
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dayMs = 86_400_000;
+
+  const pinnedItems: Conversation[] = [];
+  const groups: Array<{ label: string; items: Conversation[] }> = [
+    { label: '今天', items: [] },
+    { label: '昨天', items: [] },
+    { label: '近 7 天', items: [] },
+    { label: '更早', items: [] },
+  ];
+
+  for (const conv of list) {
+    if (conv.pinned) {
+      pinnedItems.push(conv);
+      continue;
+    }
+    const t = Date.parse(conv.updatedAt) || 0;
+    if (t >= startOfToday) groups[0].items.push(conv);
+    else if (t >= startOfToday - dayMs) groups[1].items.push(conv);
+    else if (t >= startOfToday - dayMs * 7) groups[2].items.push(conv);
+    else groups[3].items.push(conv);
+  }
+
+  const out: Array<{ label: string; items: Conversation[] }> = [];
+  if (pinnedItems.length > 0) out.push({ label: '置顶会话', items: pinnedItems });
+  for (const g of groups) {
+    if (g.items.length > 0) out.push(g);
+  }
+  return out;
+}
+
+export const App: React.FC = () => {
+  const store = useAppStore();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [convSearch, setConvSearch] = useState('');
+  const [editingConvId, setEditingConvId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
+    prompt: () => Promise<void>;
+  } | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [systemDark, setSystemDark] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches,
+  );
+
+  // Subscribe to Tauri v2 Desktop System Tray events (New Chat / Navigate)
+  useEffect(() => {
+    let cleanup = () => {};
+    void subscribeTauriTrayEvents({
+      onNewChat: () => store.startNewConversation(),
+      onNavigate: (tab) => {
+        if (tab === 'chat' || tab === 'workspace' || tab === 'study' || tab === 'settings') {
+          store.setActiveTab(tab);
+        }
+      },
+    }).then((fn) => {
+      cleanup = fn;
+    });
+    return () => cleanup();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Capture Android / Desktop PWA install prompt
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as unknown as { prompt: () => Promise<void> });
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
+
+  const triggerPwaInstall = async () => {
+    if (!deferredInstallPrompt) return;
+    await deferredInstallPrompt.prompt();
+    setDeferredInstallPrompt(null);
+  };
+
+  // Handle Android PWA Shortcut (?tab=study|workspace|chat) & QR Code One-Scan Pairing (#pair=...)
+  useEffect(() => {
+    if (!store.hydrated) return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    if (tabParam === 'chat' || tabParam === 'workspace' || tabParam === 'study' || tabParam === 'settings') {
+      store.setActiveTab(tabParam);
+    }
+
+    const hash = window.location.hash;
+    if (hash.startsWith('#pair=')) {
+      const decoded = decodePairingHash(hash.slice(6));
+      // Immediately clear secret pairing hash from URL bar
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      if (decoded) {
+        void store.applyMobilePairing(decoded);
+      }
+    }
+    // Run once right after hydration
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.hydrated]);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
+
+  // Android hardware / gesture Back button stack:
+  // Back closes Command Palette -> Mobile Drawer -> returns to Chat tab before exiting.
+  const navStateRef = useRef({
+    paletteOpen: false,
+    mobileMenuOpen: false,
+    activeTab: 'chat' as ActiveTab,
+  });
+  navStateRef.current = {
+    paletteOpen,
+    mobileMenuOpen,
+    activeTab: store.activeTab,
+  };
+
+  useEffect(() => {
+    const isNonRoot = paletteOpen || mobileMenuOpen || store.activeTab !== 'chat';
+    if (isNonRoot && window.history.state?.formaGuard !== true) {
+      window.history.pushState({ formaGuard: true }, '');
+    }
+  }, [paletteOpen, mobileMenuOpen, store.activeTab]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const cur = navStateRef.current;
+      if (cur.paletteOpen) {
+        setPaletteOpen(false);
+        if (cur.mobileMenuOpen || cur.activeTab !== 'chat') {
+          window.history.pushState({ formaGuard: true }, '');
+        }
+      } else if (cur.mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        if (cur.activeTab !== 'chat') {
+          window.history.pushState({ formaGuard: true }, '');
+        }
+      } else if (cur.activeTab !== 'chat') {
+        store.setActiveTab('chat');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Global keyboard shortcuts: Ctrl/Cmd+K (Command Palette), Ctrl/Cmd+B (Toggle Sidebar)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setSidebarCollapsed((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const isDark =
+    store.settings.theme === 'dark' || (store.settings.theme === 'system' && systemDark);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
+
+  const dueCardsCount = useMemo(
+    () => Object.values(store.workspace.flashcards).filter((c) => isCardDue(c)).length,
+    [store.workspace.flashcards],
+  );
+  const unmasteredErrorsCount = useMemo(
+    () => Object.values(store.workspace.errorNotes).filter((e) => !e.deletedAt && !e.mastered).length,
+    [store.workspace.errorNotes],
+  );
+  const activeErrorNotes = useMemo(
+    () => Object.values(store.workspace.errorNotes).filter((e) => !e.deletedAt),
+    [store.workspace.errorNotes],
+  );
+  const activeMemories = useMemo(
+    () => Object.values(store.workspace.memories).filter((m) => !m.deletedAt),
+    [store.workspace.memories],
+  );
+
+  const activePinnedCount = store.pinnedWidgetIds.size;
+  const activeKnowledgeDocs = useMemo(
+    () => Object.values(store.workspace.knowledgeDocs ?? {}).filter((d) => !d.deletedAt),
+    [store.workspace.knowledgeDocs],
+  );
+  const activeUserPlugins = useMemo(
+    () => Object.values(store.workspace.userPlugins ?? {}).filter((p) => !p.deletedAt),
+    [store.workspace.userPlugins],
+  );
+
+  const canQuickSync =
+    Boolean(store.settings.serverSync.serverUrl.trim()) ||
+    Boolean(store.settings.gitSync.enabled) ||
+    Boolean(store.settings.webdavSync.enabled) ||
+    Boolean(store.settings.obsidianSync.enabled);
+
+  const handleQuickSync = () => {
+    if (store.settings.autoSync.enabled) {
+      void store.runSync(store.settings.autoSync.provider);
+    } else if (store.settings.serverSync.serverUrl.trim()) {
+      void store.runSync('sync-server');
+    } else if (store.settings.gitSync.enabled) {
+      void store.runSync('sync-git');
+    } else if (store.settings.webdavSync.enabled) {
+      void store.runSync('sync-webdav');
+    } else if (store.settings.obsidianSync.enabled) {
+      void store.runSync('sync-obsidian');
+    } else {
+      store.setActiveTab('settings');
+      store.pushToast('请先在设置中配置一种同步插件', 'info');
+    }
+  };
+
+  const navItems: Array<{ id: ActiveTab; label: string; icon: React.ReactNode; badge?: number }> = [
+    { id: 'chat', label: '对话', icon: <MessageSquare className="h-4 w-4" /> },
+    {
+      id: 'workspace',
+      label: '工作台',
+      icon: <LayoutGrid className="h-4 w-4" />,
+      badge: activePinnedCount || undefined,
+    },
+    {
+      id: 'study',
+      label: '复习',
+      icon: <GraduationCap className="h-4 w-4" />,
+      badge: dueCardsCount || undefined,
+    },
+    { id: 'settings', label: '设置', icon: <Settings className="h-4 w-4" /> },
+  ];
+
+  const renderSidebar = (isMobile = false) => (
+    <div className="flex h-full flex-col bg-[#F1F1EC] dark:bg-[#111216] border-r border-black/[0.06] dark:border-white/[0.06]">
+      {/* Brand Header */}
+      <div className={`flex items-center justify-between px-4 py-3.5 ${isMobile ? 'safe-pt' : ''}`}>
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-sm font-bold tracking-[-0.02em] text-zinc-900 dark:text-zinc-100">
+              Forma
+            </div>
+            <div className="text-[10px] text-zinc-500">Intelligent UI</div>
+          </div>
+        </div>
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(true)}
+            title="收起侧栏 (Ctrl+B)"
+            className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-700 dark:hover:bg-white/[0.07] dark:hover:text-zinc-200 cursor-pointer"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Quick Command & New Chat */}
+      <div className="px-3 pb-2 space-y-1.5">
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.98 }}
+          onClick={() => {
+            store.startNewConversation();
+            setMobileMenuOpen(false);
+          }}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 py-2 text-xs font-semibold text-white dark:text-zinc-900 shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          开启新对话
+        </motion.button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setPaletteOpen(true);
+            setMobileMenuOpen(false);
+          }}
+          className="flex w-full items-center justify-between rounded-xl border border-black/[0.07] dark:border-white/[0.07] bg-white/70 dark:bg-white/[0.03] px-3 py-1.5 text-xs text-zinc-500 dark:text-zinc-400 hover:bg-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Command className="h-3 w-3" />
+            快捷命令...
+          </span>
+          <kbd className="font-mono text-[10px] opacity-70">Ctrl K</kbd>
+        </button>
+      </div>
+
+      {/* Primary Navigation with spring layoutId pill */}
+      <nav className="px-3 py-1.5 space-y-0.5">
+        {navItems.map((item) => {
+          const active = store.activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                store.setActiveTab(item.id);
+                setMobileMenuOpen(false);
+              }}
+              className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                active
+                  ? 'text-zinc-900 dark:text-zinc-50'
+                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId={isMobile ? 'mobileDrawerNav' : 'desktopNavPill'}
+                  transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                  className="absolute inset-0 rounded-xl bg-white dark:bg-white/[0.08] shadow-xs"
+                />
+              )}
+              <span className="relative z-10 flex items-center gap-2.5">
+                {item.icon}
+                {item.label}
+              </span>
+              {item.badge !== undefined && (
+                <span className="relative z-10 rounded-full bg-black/[0.07] dark:bg-white/[0.12] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums">
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Conversations */}
+      <div className="px-3 pt-3 pb-1.5 space-y-1.5">
+        <span className="px-1 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
+          近期会话
+        </span>
+        {store.conversations.length > 3 && (
+          <div className="flex items-center gap-1.5 rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-white/60 dark:bg-white/[0.03] px-2.5 py-1">
+            <Search className="h-3 w-3 text-zinc-400 shrink-0" />
+            <input
+              type="text"
+              value={convSearch}
+              onChange={(e) => setConvSearch(e.target.value)}
+              placeholder="筛选会话..."
+              className="w-full bg-transparent text-[11.5px] text-zinc-700 dark:text-zinc-200 placeholder:text-zinc-400 focus:outline-none"
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-3">
+        {store.conversations.length === 0 ? (
+          <p className="px-2 py-5 text-center text-xs text-zinc-400">暂无历史会话</p>
+        ) : (
+          groupConversationsByDate(
+            store.conversations.filter(
+              (c) =>
+                !convSearch.trim() ||
+                c.title.toLowerCase().includes(convSearch.trim().toLowerCase()),
+            ),
+          ).map((group) => (
+            <div key={group.label} className="space-y-0.5">
+              <div className="px-2 pb-1 text-[10px] font-semibold text-zinc-400/90">
+                {group.label}
+              </div>
+              {group.items.map((conv) => {
+                const active = store.activeConversationId === conv.id && store.activeTab === 'chat';
+                const isEditing = editingConvId === conv.id;
+                return (
+                  <div
+                    key={conv.id}
+                    className={`group flex items-center justify-between gap-1 rounded-xl px-2.5 py-2 text-xs transition-colors ${
+                      active
+                        ? 'bg-black/[0.065] dark:bg-white/[0.09] text-zinc-900 dark:text-zinc-100 font-medium'
+                        : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.035] dark:hover:bg-white/[0.045]'
+                    }`}
+                  >
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          store.renameConversation(conv.id, editingTitle);
+                          setEditingConvId(null);
+                        }}
+                        className="flex flex-1 items-center gap-1"
+                      >
+                        <input
+                          autoFocus
+                          value={editingTitle}
+                          onChange={(e) => setEditingTitle(e.target.value)}
+                          onBlur={() => {
+                            if (editingTitle.trim()) store.renameConversation(conv.id, editingTitle);
+                            setEditingConvId(null);
+                          }}
+                          className="min-w-0 flex-1 rounded bg-white dark:bg-zinc-800 px-1.5 py-0.5 text-xs focus:outline-none ring-1 ring-blue-500/50"
+                        />
+                        <button type="submit" className="text-emerald-500 p-0.5 cursor-pointer">
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            store.setActiveConversationId(conv.id);
+                            store.setActiveTab('chat');
+                            setMobileMenuOpen(false);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left cursor-pointer"
+                        >
+                          {conv.pinned && (
+                            <Pin className="h-3 w-3 shrink-0 text-amber-500" />
+                          )}
+                          <span className="truncate">{conv.title}</span>
+                        </button>
+                        <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            onClick={() => store.togglePinConversation(conv.id)}
+                            className={`rounded-lg p-1 cursor-pointer ${
+                              conv.pinned
+                                ? 'text-amber-500 hover:text-amber-600'
+                                : 'text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100'
+                            }`}
+                            title={conv.pinned ? '取消置顶' : '置顶会话'}
+                          >
+                            <Pin className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingConvId(conv.id);
+                              setEditingTitle(conv.title);
+                            }}
+                            className="rounded-lg p-1 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+                            title="重命名"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => store.deleteConversation(conv.id)}
+                            className="rounded-lg p-1 text-zinc-400 hover:text-rose-500 cursor-pointer"
+                            title="删除会话"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Footer Status Chip, Sync, PWA Install & Theme */}
+      <div className="border-t border-black/[0.06] dark:border-white/[0.06] p-3 space-y-2">
+        {(dueCardsCount > 0 || unmasteredErrorsCount > 0) && (
+          <button
+            type="button"
+            onClick={() => {
+              store.setActiveTab('study');
+              setMobileMenuOpen(false);
+            }}
+            className="flex w-full items-center justify-between rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-white/75 dark:bg-white/[0.03] px-3 py-1.5 text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <GraduationCap className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
+              今日待复习
+            </span>
+            <span className="font-mono text-[10.5px] tabular-nums text-zinc-500 dark:text-zinc-400">
+              {dueCardsCount} 卡 · {unmasteredErrorsCount} 错题
+            </span>
+          </button>
+        )}
+        {deferredInstallPrompt && (
+          <button
+            type="button"
+            onClick={() => void triggerPwaInstall()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            安装 Forma 到主屏幕
+          </button>
+        )}
+        <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleQuickSync}
+          disabled={store.syncStatus.busy}
+          title={
+            store.syncStatus.error
+              ? `上次同步失败：${store.syncStatus.error}`
+              : store.syncStatus.lastSyncedAt
+                ? `上次同步：${new Date(store.syncStatus.lastSyncedAt).toLocaleTimeString()}`
+                : '同步工作区数据'
+          }
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.03] py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              store.syncStatus.busy
+                ? 'bg-sky-500 animate-ping'
+                : store.syncStatus.error
+                  ? 'bg-rose-500'
+                  : store.syncStatus.lastSyncedAt
+                    ? 'bg-emerald-500'
+                    : 'bg-zinc-400/60'
+            }`}
+          />
+          <RefreshCw className={`h-3.5 w-3.5 ${store.syncStatus.busy ? 'animate-spin' : ''}`} />
+          {canQuickSync
+            ? store.settings.autoSync.enabled
+              ? '自动同步'
+              : '同步数据'
+            : '配置同步'}
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            store.updateSettings((prev) => ({
+              ...prev,
+              theme: isDark ? 'light' : 'dark',
+            }))
+          }
+          className="rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.03] p-1.5 text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+          title="切换明暗主题"
+        >
+          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      className="flex h-[100dvh] w-full overflow-hidden bg-[#F6F6F3] dark:bg-[#0B0C0F]"
+      onTouchStart={(e) => {
+        const touch = e.touches[0];
+        if (touch && touch.clientX < 28 && !mobileMenuOpen) {
+          touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+        }
+      }}
+      onTouchEnd={(e) => {
+        const start = touchStartRef.current;
+        touchStartRef.current = null;
+        if (!start) return;
+        const touch = e.changedTouches[0];
+        if (touch && touch.clientX - start.x > 64 && Math.abs(touch.clientY - start.y) < 50) {
+          setMobileMenuOpen(true);
+        }
+      }}
+    >
+      <ToastContainer toasts={store.toasts} onDismiss={store.dismissToast} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        conversations={store.conversations}
+        knowledgeDocs={activeKnowledgeDocs}
+        errorNotes={activeErrorNotes}
+        memories={activeMemories}
+        isDark={isDark}
+        thinkingEnabled={store.settings.provider.thinkingEnabled}
+        onNewChat={store.startNewConversation}
+        onLoadDemo={store.loadDemoShowcase}
+        onSelectConversation={(id) => {
+          store.setActiveConversationId(id);
+          store.setActiveTab('chat');
+        }}
+        onNavigate={store.setActiveTab}
+        onToggleTheme={() =>
+          store.updateSettings((prev) => ({ ...prev, theme: isDark ? 'light' : 'dark' }))
+        }
+        onToggleThinking={() =>
+          store.updateSettings((prev) => ({
+            ...prev,
+            provider: { ...prev.provider, thinkingEnabled: !prev.provider.thinkingEnabled },
+          }))
+        }
+        onQuickSync={handleQuickSync}
+      />
+
+      {/* Desktop Collapsible Sidebar */}
+      <AnimatePresence initial={false}>
+        {!sidebarCollapsed && (
+          <motion.aside
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 256, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 36 }}
+            className="hidden md:block shrink-0 h-full overflow-hidden"
+          >
+            <div className="w-64 h-full">{renderSidebar(false)}</div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+
+      {/* Mobile Drawer */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex md:hidden"
+          >
+            <motion.div
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 400, damping: 36 }}
+              className="w-72 max-w-[82vw] h-full shadow-2xl"
+            >
+              {renderSidebar(true)}
+            </motion.div>
+            <div
+              className="flex-1 bg-black/45 backdrop-blur-xs"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Main Column */}
+      <div className="relative flex min-w-0 flex-1 flex-col h-full">
+        {/* Desktop Floating Re-open Sidebar Button when collapsed */}
+        {sidebarCollapsed && (
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(false)}
+            title="展开侧栏 (Ctrl+B)"
+            className="hidden md:flex fixed top-3.5 left-3.5 z-30 h-9 w-9 items-center justify-center rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/90 dark:bg-[#16181D]/90 backdrop-blur text-zinc-600 dark:text-zinc-300 shadow-xs hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        )}
+
+        {/* Mobile Top Glass Header */}
+        <header className="flex md:hidden items-center justify-between border-b border-black/[0.06] dark:border-white/[0.06] bg-[#F7F7F5]/85 dark:bg-[#0D0E11]/85 backdrop-blur-xl px-3 pb-2.5 safe-pt">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="rounded-xl p-1.5 text-zinc-600 dark:text-zinc-300"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <span className="max-w-[60vw] truncate text-sm font-semibold tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
+            {store.activeTab === 'chat'
+              ? store.activeConversation?.title || 'Forma'
+              : store.activeTab === 'workspace'
+                ? '我的工作台'
+                : store.activeTab === 'study'
+                  ? '复习中心'
+                  : '设置与插件'}
+          </span>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="rounded-xl p-1.5 text-zinc-600 dark:text-zinc-300"
+              title="搜索与快捷命令"
+            >
+              <Search className="h-4.5 w-4.5" />
+            </button>
+            <button
+              type="button"
+              onClick={store.startNewConversation}
+              className="rounded-xl p-1.5 text-zinc-700 dark:text-zinc-200"
+              title="新对话"
+            >
+              <Plus className="h-5 w-5" />
+            </button>
+          </div>
+        </header>
+
+        {/* Active View with subtle crossfade */}
+        <main className="min-h-0 flex-1 overflow-hidden">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={store.activeTab}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: 'easeOut' }}
+              className="h-full"
+            >
+              {store.activeTab === 'chat' && (
+                <ChatView
+                  conversation={store.activeConversation}
+                  settings={store.settings}
+                  widgetStates={store.workspace.widgetStates}
+                  pinnedWidgetIds={store.pinnedWidgetIds}
+                  knowledgeDocCount={activeKnowledgeDocs.length}
+                  pluginRegistry={formaPluginRegistry}
+                  userPlugins={activeUserPlugins}
+                  isStreaming={store.isStreaming}
+                  isDark={isDark}
+                  onUpdateSettings={store.updateSettings}
+                  onSendMessage={(text, atts, docs) => void store.sendMessage(text, atts, docs)}
+                  onRegenerate={() => void store.regenerateLastAssistant()}
+                  onEditResend={(id, next) => void store.editAndResendMessage(id, next)}
+                  onStopStreaming={store.stopStreaming}
+                  onLoadDemo={store.loadDemoShowcase}
+                  onWidgetStateChange={store.updateWidgetState}
+                  onPinToggle={store.togglePinWidget}
+                  onQuizMistake={store.recordQuizMistake}
+                  onFlashcardRate={store.rateWidgetFlashcard}
+                  onPomodoroComplete={(title, count) => {
+                    store.pushToast(`🍅 「${title}」已完成第 ${count} 轮专注，休息一下吧！`, 'success');
+                    void sendNativeNotification(
+                      'Forma 专注轮次已完成',
+                      `「${title}」已完成第 ${count} 轮，起来活动 5 分钟吧！`,
+                    );
+                  }}
+                  onNotify={(msg) => store.pushToast(msg, 'success')}
+                  onOpenSettings={() => store.setActiveTab('settings')}
+                  onOpenStudy={() => store.setActiveTab('study')}
+                />
+              )}
+
+              {store.activeTab === 'workspace' && (
+                <WorkspaceView
+                  conversations={store.conversations}
+                  pinnedWidgets={Object.values(store.workspace.pinnedWidgets)}
+                  widgetStates={store.workspace.widgetStates}
+                  memories={Object.values(store.workspace.memories)}
+                  userPlugins={activeUserPlugins}
+                  isDark={isDark}
+                  onWidgetStateChange={store.updateWidgetState}
+                  onUnpin={(pw) =>
+                    store.togglePinWidget(
+                      {
+                        kind: 'widget',
+                        id: pw.widgetId,
+                        widgetType: pw.widgetType,
+                        status: 'complete',
+                        raw: pw.rawPayload,
+                        data: pw.parsedData,
+                        title: pw.title,
+                      },
+                      pw.conversationId,
+                      pw.messageId,
+                    )
+                  }
+                  onQuizMistake={store.recordQuizMistake}
+                  onFlashcardRate={store.rateWidgetFlashcard}
+                  onAddMemory={store.addMemory}
+                  onDeleteMemory={store.deleteMemory}
+                  onAskFollowUp={(prompt) => void store.sendMessage(prompt)}
+                />
+              )}
+
+              {store.activeTab === 'study' && (
+                <StudyView
+                  flashcards={Object.values(store.workspace.flashcards)}
+                  errorNotes={Object.values(store.workspace.errorNotes)}
+                  knowledgeDocs={activeKnowledgeDocs}
+                  onRateCard={store.reviewFlashcardById}
+                  onCreateFlashcard={(deck, front, back, hint) =>
+                    store.addFlashcardsBatch(deck, [{ front, back, hint }])
+                  }
+                  onToggleErrorMastered={store.toggleErrorMastered}
+                  onAskExplainMistake={(prompt) => void store.sendMessage(prompt)}
+                  onAddKnowledgeDoc={store.addKnowledgeDoc}
+                  onDeleteKnowledgeDoc={store.deleteKnowledgeDoc}
+                />
+              )}
+
+              {store.activeTab === 'settings' && (
+                <SettingsView
+                  settings={store.settings}
+                  workspace={store.workspace}
+                  pluginRegistry={formaPluginRegistry}
+                  userPlugins={activeUserPlugins}
+                  isDark={isDark}
+                  canInstallPwa={Boolean(deferredInstallPrompt)}
+                  onInstallPwa={() => void triggerPwaInstall()}
+                  syncStatus={store.syncStatus}
+                  onUpdateSettings={store.updateSettings}
+                  onRunSync={(id) => void store.runSync(id)}
+                  onUpsertUserPlugin={store.upsertUserPlugin}
+                  onToggleUserPlugin={store.toggleUserPlugin}
+                  onDeleteUserPlugin={store.deleteUserPlugin}
+                  onImportJson={store.importWorkspaceJson}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+
+        {/* Android / Mobile Bottom Glass Dock */}
+        <nav className="flex md:hidden items-center justify-around border-t border-black/[0.06] dark:border-white/[0.07] bg-white/90 dark:bg-[#111216]/90 backdrop-blur-xl pt-1.5 safe-pb">
+          {navItems.map((item) => {
+            const active = store.activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => store.setActiveTab(item.id)}
+                className={`relative flex flex-col items-center gap-0.5 rounded-xl px-4 py-1 text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'text-zinc-900 dark:text-white'
+                    : 'text-zinc-400 dark:text-zinc-500'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="mobileBottomPill"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute -top-1.5 h-0.5 w-6 rounded-full bg-zinc-900 dark:bg-white"
+                  />
+                )}
+                {item.icon}
+                <span>{item.label}</span>
+                {item.badge !== undefined && (
+                  <span className="absolute top-0 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-zinc-900 dark:bg-sky-400 px-1 font-mono text-[9px] font-bold text-white dark:text-zinc-950">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    </div>
+  );
+};
