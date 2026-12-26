@@ -25,7 +25,14 @@ import { gitSyncPlugin } from '@forma/plugin-sync-git';
 import { webdavSyncPlugin } from '@forma/plugin-sync-webdav';
 import { obsidianSyncPlugin } from '@forma/plugin-sync-obsidian';
 import type { RawFlashcardItem } from '@forma/ui-engine';
-import { DEFAULT_SETTINGS, loadSettings, loadWorkspace, saveSettings, saveWorkspace } from './db.js';
+import {
+  DEFAULT_SETTINGS,
+  flushWorkspaceSave,
+  loadSettings,
+  loadWorkspace,
+  saveSettings,
+  saveWorkspace,
+} from './db.js';
 import { createDemoConversation } from '../data/demoConversation.js';
 import { streamFormaChat } from '../services/chatService.js';
 import { buildActiveAgentToolsSpec, executeFormaAgentTool } from '../services/agentTools.js';
@@ -686,6 +693,7 @@ export function useAppStore() {
       } finally {
         abortRef.current = null;
         setIsStreaming(false);
+        flushWorkspaceSave();
       }
     },
     [addFlashcardsBatch, addMemory, persistWorkspace, settings, workspace],

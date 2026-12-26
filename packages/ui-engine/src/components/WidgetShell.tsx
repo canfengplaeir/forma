@@ -38,12 +38,12 @@ export const WidgetShell: React.FC<WidgetShellProps> = ({
       initial={{ opacity: 0, y: 10, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }}
-      className="relative my-4 overflow-hidden rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] shadow-[0_1px_2px_rgba(0,0,0,0.03),0_10px_28px_-12px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_12px_32px_-12px_rgba(0,0,0,0.45)] transition-shadow duration-300 hover:shadow-[0_2px_6px_rgba(0,0,0,0.04),0_14px_34px_-12px_rgba(15,23,42,0.12)]"
+      className="relative my-4 overflow-hidden rounded-[20px] border border-black/[0.075] dark:border-white/[0.09] bg-white dark:bg-[#14161D] shadow-[0_1px_2px_rgba(15,23,42,0.03),0_12px_32px_-14px_rgba(15,23,42,0.09)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.055),0_16px_38px_-14px_rgba(0,0,0,0.58)] transition-all duration-300 hover:border-black/[0.12] dark:hover:border-white/[0.13] hover:shadow-[0_4px_12px_rgba(15,23,42,0.05),0_16px_38px_-14px_rgba(15,23,42,0.13)]"
     >
       {streaming && (
         <div className="absolute inset-x-0 top-0 h-[2px] forma-shimmer bg-gradient-to-r from-blue-500/40 via-sky-400 to-blue-500/40" />
       )}
-      <header className="flex items-start justify-between gap-3 border-b border-black/[0.05] dark:border-white/[0.06] bg-[#FAFAF8] dark:bg-white/[0.02] px-5 py-3.5">
+      <header className="flex items-start justify-between gap-3 border-b border-black/[0.055] dark:border-white/[0.06] bg-gradient-to-b from-[#FAF9F6] to-[#F6F5F1]/60 dark:from-white/[0.03] dark:to-white/[0.01] px-5 py-3.5">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
             {icon && (

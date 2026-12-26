@@ -31,8 +31,10 @@ import { StudyView } from './components/StudyView.js';
 import { SettingsView } from './components/SettingsView.js';
 import { ToastContainer } from './components/ToastContainer.js';
 import { CommandPalette } from './components/CommandPalette.js';
+import { DesktopTitlebar } from './components/DesktopTitlebar.js';
 import { decodePairingHash } from './components/MobileConnectPanel.js';
 import {
+  isTauriDesktop,
   sendNativeNotification,
   subscribeTauriTrayEvents,
 } from './services/tauriBridge.js';
@@ -72,6 +74,8 @@ function groupConversationsByDate(list: Conversation[]) {
 
 export const App: React.FC = () => {
   const store = useAppStore();
+  const desktopFrameless = useMemo(() => isTauriDesktop(), []);
+  const [windowMaximized, setWindowMaximized] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -279,43 +283,54 @@ export const App: React.FC = () => {
     { id: 'settings', label: '设置', icon: <Settings className="h-4 w-4" /> },
   ];
 
+  const activePageTitle =
+    store.activeTab === 'chat'
+      ? store.activeConversation?.title || '新建对话'
+      : store.activeTab === 'workspace'
+        ? '我的工作台'
+        : store.activeTab === 'study'
+          ? '学习与复习中心'
+          : '设置与插件中心';
+
   const renderSidebar = (isMobile = false) => (
-    <div className="flex h-full flex-col bg-[#F1F1EC] dark:bg-[#111216] border-r border-black/[0.06] dark:border-white/[0.06]">
-      {/* Brand Header */}
-      <div className={`flex items-center justify-between px-4 py-3.5 ${isMobile ? 'safe-pt' : ''}`}>
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div>
-            <div className="text-sm font-bold tracking-[-0.02em] text-zinc-900 dark:text-zinc-100">
-              Forma
+    <div className="flex h-full flex-col bg-[#EFEEE9] dark:bg-[#0E1015] border-r border-black/[0.06] dark:border-white/[0.065]">
+      {/* Brand Header (hidden on desktop Tauri frameless since DesktopTitlebar owns the brand & toggle) */}
+      {(!desktopFrameless || isMobile) && (
+        <div className={`flex items-center justify-between px-4 py-3.5 ${isMobile ? 'safe-pt' : ''}`}>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-900 shadow-xs">
+              <Sparkles className="h-4 w-4" />
             </div>
-            <div className="text-[10px] text-zinc-500">Intelligent UI</div>
+            <div>
+              <div className="text-sm font-bold tracking-[-0.02em] text-zinc-900 dark:text-zinc-100">
+                Forma
+              </div>
+              <div className="text-[10px] text-zinc-500">Intelligent UI</div>
+            </div>
           </div>
+          {isMobile ? (
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              title="收起侧栏 (Ctrl+B)"
+              className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-700 dark:hover:bg-white/[0.07] dark:hover:text-zinc-200 cursor-pointer"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )}
         </div>
-        {isMobile ? (
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setSidebarCollapsed(true)}
-            title="收起侧栏 (Ctrl+B)"
-            className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-700 dark:hover:bg-white/[0.07] dark:hover:text-zinc-200 cursor-pointer"
-          >
-            <PanelLeftClose className="h-4 w-4" />
-          </button>
-        )}
-      </div>
+      )}
 
       {/* Quick Command & New Chat */}
-      <div className="px-3 pb-2 space-y-1.5">
+      <div className={`px-3 pb-2 space-y-1.5 ${desktopFrameless && !isMobile ? 'pt-3' : ''}`}>
         <motion.button
           type="button"
           whileTap={{ scale: 0.98 }}
@@ -323,26 +338,28 @@ export const App: React.FC = () => {
             store.startNewConversation();
             setMobileMenuOpen(false);
           }}
-          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 py-2 text-xs font-semibold text-white dark:text-zinc-900 shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 py-2 text-xs font-semibold text-white dark:text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.12)] hover:opacity-92 transition-opacity cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
           开启新对话
         </motion.button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setPaletteOpen(true);
-            setMobileMenuOpen(false);
-          }}
-          className="flex w-full items-center justify-between rounded-xl border border-black/[0.07] dark:border-white/[0.07] bg-white/70 dark:bg-white/[0.03] px-3 py-1.5 text-xs text-zinc-500 dark:text-zinc-400 hover:bg-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Command className="h-3 w-3" />
-            快捷命令...
-          </span>
-          <kbd className="font-mono text-[10px] opacity-70">Ctrl K</kbd>
-        </button>
+        {(!desktopFrameless || isMobile) && (
+          <button
+            type="button"
+            onClick={() => {
+              setPaletteOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            className="flex w-full items-center justify-between rounded-xl border border-black/[0.07] dark:border-white/[0.07] bg-white/75 dark:bg-white/[0.03] px-3 py-1.5 text-xs text-zinc-500 dark:text-zinc-400 hover:bg-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Command className="h-3 w-3" />
+              快捷命令...
+            </span>
+            <kbd className="font-mono text-[10px] opacity-70">Ctrl K</kbd>
+          </button>
+        )}
       </div>
 
       {/* Primary Navigation with spring layoutId pill */}
@@ -367,7 +384,7 @@ export const App: React.FC = () => {
                 <motion.span
                   layoutId={isMobile ? 'mobileDrawerNav' : 'desktopNavPill'}
                   transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                  className="absolute inset-0 rounded-xl bg-white dark:bg-white/[0.08] shadow-xs"
+                  className="absolute inset-0 rounded-xl border border-black/[0.055] dark:border-white/[0.08] bg-white dark:bg-white/[0.075] shadow-[0_1px_3px_rgba(0,0,0,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
                 />
               )}
               <span className="relative z-10 flex items-center gap-2.5">
@@ -594,7 +611,11 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="flex h-[100dvh] w-full overflow-hidden bg-[#F6F6F3] dark:bg-[#0B0C0F]"
+      className={`flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F7F6F2] dark:bg-[#090A0E] ${
+        desktopFrameless && !windowMaximized
+          ? 'border border-black/[0.12] dark:border-white/[0.11]'
+          : ''
+      }`}
       onTouchStart={(e) => {
         const touch = e.touches[0];
         if (touch && touch.clientX < 28 && !mobileMenuOpen) {
@@ -611,7 +632,29 @@ export const App: React.FC = () => {
         }
       }}
     >
-      <ToastContainer toasts={store.toasts} onDismiss={store.dismissToast} />
+      {desktopFrameless && (
+        <DesktopTitlebar
+          title={activePageTitle}
+          sidebarCollapsed={sidebarCollapsed}
+          isDark={isDark}
+          syncBusy={store.syncStatus.busy}
+          syncError={store.syncStatus.error}
+          lastSyncedAt={store.syncStatus.lastSyncedAt}
+          onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onQuickSync={handleQuickSync}
+          onToggleTheme={() =>
+            store.updateSettings((prev) => ({ ...prev, theme: isDark ? 'light' : 'dark' }))
+          }
+          onMaximizedChange={setWindowMaximized}
+        />
+      )}
+
+      <ToastContainer
+        toasts={store.toasts}
+        hasDesktopTitlebar={desktopFrameless}
+        onDismiss={store.dismissToast}
+      />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -640,6 +683,7 @@ export const App: React.FC = () => {
         onQuickSync={handleQuickSync}
       />
 
+      <div className="flex min-h-0 flex-1 overflow-hidden">
       {/* Desktop Collapsible Sidebar */}
       <AnimatePresence initial={false}>
         {!sidebarCollapsed && (
@@ -683,8 +727,8 @@ export const App: React.FC = () => {
 
       {/* Main Column */}
       <div className="relative flex min-w-0 flex-1 flex-col h-full">
-        {/* Desktop Floating Re-open Sidebar Button when collapsed */}
-        {sidebarCollapsed && (
+        {/* Desktop Floating Re-open Sidebar Button when collapsed (Browser mode only; Tauri uses Titlebar button) */}
+        {sidebarCollapsed && !desktopFrameless && (
           <button
             type="button"
             onClick={() => setSidebarCollapsed(false)}
@@ -696,7 +740,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Mobile Top Glass Header */}
-        <header className="flex md:hidden items-center justify-between border-b border-black/[0.06] dark:border-white/[0.06] bg-[#F7F7F5]/85 dark:bg-[#0D0E11]/85 backdrop-blur-xl px-3 pb-2.5 safe-pt">
+        <header className="flex md:hidden items-center justify-between border-b border-black/[0.06] dark:border-white/[0.06] bg-[#F7F6F2]/88 dark:bg-[#0D0E12]/88 backdrop-blur-xl px-3 pb-2.5 safe-pt">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
@@ -733,15 +777,15 @@ export const App: React.FC = () => {
           </div>
         </header>
 
-        {/* Active View with subtle crossfade */}
+        {/* Active View with crisp opacity crossfade (no persistent transform trapping fixed drawers) */}
         <main className="min-h-0 flex-1 overflow-hidden">
           <AnimatePresence mode="wait">
             <motion.div
               key={store.activeTab}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: 'easeOut' }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14, ease: 'easeOut' }}
               className="h-full"
             >
               {store.activeTab === 'chat' && (
@@ -849,7 +893,7 @@ export const App: React.FC = () => {
         </main>
 
         {/* Android / Mobile Bottom Glass Dock */}
-        <nav className="flex md:hidden items-center justify-around border-t border-black/[0.06] dark:border-white/[0.07] bg-white/90 dark:bg-[#111216]/90 backdrop-blur-xl pt-1.5 safe-pb">
+        <nav className="flex md:hidden items-center justify-around border-t border-black/[0.06] dark:border-white/[0.07] bg-white/90 dark:bg-[#0E1015]/92 backdrop-blur-xl pt-1.5 safe-pb">
           {navItems.map((item) => {
             const active = store.activeTab === item.id;
             return (
@@ -881,6 +925,7 @@ export const App: React.FC = () => {
             );
           })}
         </nav>
+      </div>
       </div>
     </div>
   );

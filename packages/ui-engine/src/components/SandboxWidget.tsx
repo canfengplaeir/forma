@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Code2, Copy, Maximize2, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { SandboxWidgetData } from '@forma/core';
@@ -246,52 +247,56 @@ export const SandboxWidget: React.FC<Props> = ({
         )}
       </WidgetShell>
 
-      {/* Immersive Fullscreen Modal */}
-      <AnimatePresence>
-        {fullscreen && !streaming && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-3 sm:p-6"
-            onClick={() => setFullscreen(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-              onClick={(e) => e.stopPropagation()}
-              className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-white dark:bg-[#16181D] shadow-2xl"
-            >
-              <div className="flex items-center justify-between border-b border-black/[0.07] dark:border-white/[0.08] px-5 py-3.5">
-                <div className="flex items-center gap-2.5">
-                  <Sparkles className="h-4 w-4 text-blue-600 dark:text-sky-400" />
-                  <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    {data.title || '交互演示画布'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFullscreen(false)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-black/[0.08] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+      {/* Immersive Fullscreen Modal (Portaled to document.body to escape transformed parents) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {fullscreen && !streaming && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 backdrop-blur-md p-3 sm:p-6"
+                onClick={() => setFullscreen(false)}
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#14161D] shadow-2xl"
                 >
-                  <X className="h-3.5 w-3.5" />
-                  退出全屏 (ESC)
-                </button>
-              </div>
-              <iframe
-                ref={fsIframeRef}
-                key={`fs-${widgetId}-${reloadNonce}-${isDark ? 'dark' : 'light'}`}
-                title={`${data.title || 'Sandbox'} Fullscreen`}
-                sandbox="allow-scripts"
-                srcDoc={srcDoc}
-                className="flex-1 w-full bg-transparent"
-              />
-            </motion.div>
-          </motion.div>
+                  <div className="flex items-center justify-between border-b border-black/[0.07] dark:border-white/[0.08] px-5 py-3.5">
+                    <div className="flex items-center gap-2.5">
+                      <Sparkles className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+                      <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        {data.title || '交互演示画布'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFullscreen(false)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-black/[0.08] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      退出全屏 (ESC)
+                    </button>
+                  </div>
+                  <iframe
+                    ref={fsIframeRef}
+                    key={`fs-${widgetId}-${reloadNonce}-${isDark ? 'dark' : 'light'}`}
+                    title={`${data.title || 'Sandbox'} Fullscreen`}
+                    sandbox="allow-scripts"
+                    srcDoc={srcDoc}
+                    className="flex-1 w-full bg-transparent"
+                  />
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
         )}
-      </AnimatePresence>
     </>
   );
 };

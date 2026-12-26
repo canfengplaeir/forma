@@ -111,9 +111,9 @@ const MindmapBranch: React.FC<BranchProps> = ({
             className="overflow-hidden"
           >
             <div className="pl-2">
-              {children.map((child) => (
+              {children.map((child, idx) => (
                 <MindmapBranch
-                  key={child.id}
+                  key={`${child.id}-${idx}`}
                   node={child}
                   depth={depth + 1}
                   rootTitle={rootTitle}
@@ -150,8 +150,9 @@ export const MindmapWidget: React.FC<Props> = ({
   };
 
   const countNodes = (n?: MindmapNode): number => {
-    if (!n) return 0;
-    return 1 + (n.children ?? []).reduce((sum, c) => sum + countNodes(c), 0);
+    if (!n || typeof n !== 'object') return 0;
+    const kids = Array.isArray(n.children) ? n.children : [];
+    return 1 + kids.reduce((sum, c) => sum + countNodes(c), 0);
   };
 
   const total = countNodes(root);

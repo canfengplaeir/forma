@@ -16,6 +16,7 @@ interface Props {
 }
 
 export const SliderCalcWidget: React.FC<Props> = ({
+  widgetId,
   data,
   state,
   streaming,
@@ -84,7 +85,7 @@ export const SliderCalcWidget: React.FC<Props> = ({
               <div key={s.name} className="space-y-2">
                 <div className="flex items-baseline justify-between gap-2">
                   <label
-                    htmlFor={`slider-${s.name}`}
+                    htmlFor={`${widgetId}-slider-${s.name}`}
                     className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
                   >
                     {s.label}
@@ -95,7 +96,7 @@ export const SliderCalcWidget: React.FC<Props> = ({
                   </span>
                 </div>
                 <input
-                  id={`slider-${s.name}`}
+                  id={`${widgetId}-slider-${s.name}`}
                   type="range"
                   min={s.min}
                   max={s.max}

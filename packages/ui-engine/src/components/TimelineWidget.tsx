@@ -63,6 +63,15 @@ export const TimelineWidget: React.FC<Props> = ({
             const isDone = completedSet.has(step.id);
             return (
               <li key={step.id} className="relative pl-6">
+                <span
+                  className={`pointer-events-none absolute -left-[10px] top-3.5 z-10 flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 text-[10px] font-mono font-bold transition-all ${
+                    isDone
+                      ? 'border-emerald-500 bg-emerald-500 text-white shadow-xs shadow-emerald-500/30'
+                      : 'border-zinc-300 dark:border-zinc-600 bg-white dark:bg-[#16181D] text-zinc-600 dark:text-zinc-300'
+                  }`}
+                >
+                  {isDone ? <Check className="h-3 w-3" /> : idx + 1}
+                </span>
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.985 }}
@@ -73,15 +82,6 @@ export const TimelineWidget: React.FC<Props> = ({
                       : 'border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8]/60 dark:bg-white/[0.015] hover:border-black/[0.16] dark:hover:border-white/[0.18]'
                   }`}
                 >
-                  <span
-                    className={`absolute -left-[10px] top-3.5 flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 text-[10px] font-mono font-bold transition-all ${
-                      isDone
-                        ? 'border-emerald-500 bg-emerald-500 text-white'
-                        : 'border-zinc-300 dark:border-zinc-600 bg-white dark:bg-[#16181D] text-zinc-600 dark:text-zinc-300'
-                    }`}
-                  >
-                    {isDone ? <Check className="h-3 w-3" /> : idx + 1}
-                  </span>
                   <div className="flex flex-wrap items-center gap-2">
                     {step.time && (
                       <span className="font-mono text-[11px] font-semibold text-blue-600 dark:text-sky-400">

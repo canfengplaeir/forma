@@ -582,7 +582,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       <div className="relative flex min-w-0 flex-1 flex-col h-full">
         {/* Sticky Desktop Conversation Glass Bar */}
         {conversation && messages.length > 0 && (
-          <div className="hidden md:flex items-center justify-between gap-3 border-b border-black/[0.05] dark:border-white/[0.06] bg-[#F6F6F3]/80 dark:bg-[#0B0C0F]/80 backdrop-blur-xl px-6 py-2.5 z-10">
+          <div className="hidden md:flex items-center justify-between gap-3 border-b border-black/[0.05] dark:border-white/[0.06] bg-[#F7F6F2]/82 dark:bg-[#090A0E]/82 backdrop-blur-xl px-6 py-2.5 z-10">
             <div className="flex items-center gap-2.5 min-w-0">
               <h2 className="truncate text-sm font-semibold tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
                 {conversation.title}
@@ -760,7 +760,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       whileHover={{ y: -2 }}
                       whileTap={{ scale: 0.985 }}
                       onClick={() => onSendMessage(q.prompt)}
-                      className="group rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white/90 dark:bg-[#15171D]/90 backdrop-blur p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] hover:border-black/[0.16] dark:hover:border-white/[0.18] hover:shadow-md transition-all cursor-pointer"
+                      className="group rounded-[20px] border border-black/[0.07] dark:border-white/[0.085] bg-white/88 dark:bg-[#14161D]/90 backdrop-blur-md p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_22px_-12px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.055),0_12px_28px_-14px_rgba(0,0,0,0.6)] hover:border-black/[0.16] dark:hover:border-white/[0.18] hover:shadow-md transition-all cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="rounded-full bg-black/[0.045] dark:bg-white/[0.07] px-2.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
@@ -1017,7 +1017,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </AnimatePresence>
 
         {/* Bottom Gradient Scrim + Floating Glassmorphic Composer */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#F6F6F3] via-[#F6F6F3]/90 to-transparent dark:from-[#0B0C0F] dark:via-[#0B0C0F]/90 px-3 pb-3 pt-8 sm:px-6 sm:pb-5">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#F7F6F2] via-[#F7F6F2]/92 to-transparent dark:from-[#090A0E] dark:via-[#090A0E]/92 px-3 pb-3 pt-8 sm:px-6 sm:pb-5">
           <div className={`pointer-events-auto relative mx-auto ${canvasWidget ? 'max-w-[660px]' : 'max-w-[780px]'}`}>
             {/* `/` Slash Command Popover */}
             <AnimatePresence>
@@ -1074,7 +1074,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
             <form
               onSubmit={handleSubmit}
-              className="rounded-3xl border border-black/[0.09] dark:border-white/[0.12] bg-white/92 dark:bg-[#15171D]/92 backdrop-blur-2xl shadow-[0_12px_38px_-12px_rgba(0,0,0,0.14)] dark:shadow-[0_16px_48px_-12px_rgba(0,0,0,0.7)] transition-all focus-within:border-black/[0.22] dark:focus-within:border-white/[0.24]"
+              className="forma-composer-shell rounded-[26px] border border-black/[0.09] dark:border-white/[0.11] bg-white/94 dark:bg-[#14161D]/94 backdrop-blur-2xl transition-all focus-within:border-black/[0.2] dark:focus-within:border-sky-400/35"
             >
               {/* Attachment preview strip */}
               {(attachments.length > 0 || textAttachments.length > 0) && (

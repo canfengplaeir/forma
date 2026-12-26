@@ -106,7 +106,9 @@ export const StepsWidget: React.FC<Props> = ({
                 <MarkdownText content={step.content} />
                 {step.formula && (
                   <div className="mt-2 rounded-xl border border-blue-500/15 bg-blue-500/[0.05] dark:border-sky-400/20 dark:bg-sky-400/[0.07] px-3.5 py-2 overflow-x-auto">
-                    <MarkdownText content={`$$${step.formula}$$`} />
+                    <MarkdownText
+                      content={`$$\n${step.formula.trim().replace(/^\$+|\$+$/g, '').trim()}\n$$`}
+                    />
                   </div>
                 )}
               </div>

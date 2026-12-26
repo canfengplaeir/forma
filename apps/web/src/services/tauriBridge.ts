@@ -19,6 +19,73 @@ export function isTauriRuntime(): boolean {
   }
 }
 
+export function isTauriDesktop(): boolean {
+  if (!isTauriRuntime()) return false;
+  if (typeof navigator === 'undefined') return true;
+  return !/android|iphone|ipad|ipod/i.test(navigator.userAgent);
+}
+
+export async function desktopWindowMinimize(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await invoke('window_minimize');
+  } catch {
+    // ignore
+  }
+}
+
+export async function desktopWindowToggleMaximize(): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  try {
+    return await invoke<boolean>('window_toggle_maximize');
+  } catch {
+    return false;
+  }
+}
+
+export async function desktopWindowIsMaximized(): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  try {
+    return await invoke<boolean>('window_is_maximized');
+  } catch {
+    return false;
+  }
+}
+
+export async function desktopWindowHideToTray(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await invoke('window_hide_to_tray');
+  } catch {
+    // ignore
+  }
+}
+
+export async function desktopWindowStartDragging(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await invoke('window_start_dragging');
+  } catch {
+    // ignore
+  }
+}
+
+export async function subscribeWindowMaximized(
+  onChange: (maximized: boolean) => void,
+): Promise<() => void> {
+  if (!isTauriDesktop()) return () => {};
+  try {
+    const initial = await desktopWindowIsMaximized();
+    onChange(initial);
+    const unlisten = await listen<boolean>('forma://window-maximized', (event) => {
+      if (typeof event.payload === 'boolean') onChange(event.payload);
+    });
+    return () => unlisten();
+  } catch {
+    return () => {};
+  }
+}
+
 export async function getTauriRuntimeInfo(): Promise<TauriRuntimeInfo | null> {
   if (!isTauriRuntime()) return null;
   try {

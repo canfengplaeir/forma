@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, ChevronDown, X } from 'lucide-react';
 
@@ -20,10 +21,19 @@ interface GlassSelectProps {
   title?: string;
 }
 
+interface PopoverCoords {
+  top?: number;
+  bottom?: number;
+  left: number;
+  width: number;
+  actualDir: 'up' | 'down';
+}
+
 /**
- * Adaptive selector:
- * - Desktop (>= 640px): crisp floating glassmorphic popover
- * - Mobile / Android (< 640px): native spring-animated Bottom Sheet with touch-friendly rows
+ * Adaptive selector (portaled to document.body so it is NEVER clipped by
+ * overflow-x-auto toolbars or transformed animation ancestors):
+ * - Desktop (>= 640px): viewport-clamped floating glassmorphic popover
+ * - Mobile / Android (< 640px): native spring-animated Bottom Sheet
  */
 export const GlassSelect: React.FC<GlassSelectProps> = ({
   value,
@@ -38,7 +48,9 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 640,
   );
-  const rootRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<PopoverCoords | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 640);
@@ -46,10 +58,58 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  const updatePosition = useCallback(() => {
+    const btn = triggerRef.current;
+    if (!btn || isMobile) return;
+    const rect = btn.getBoundingClientRect();
+    const popWidth = Math.min(280, Math.max(224, rect.width));
+    const margin = 10;
+    const estHeight = Math.min(340, options.length * 52 + 24);
+
+    let actualDir: 'up' | 'down' = direction;
+    if (direction === 'up' && rect.top < estHeight + 24 && window.innerHeight - rect.bottom > rect.top) {
+      actualDir = 'down';
+    } else if (direction === 'down' && window.innerHeight - rect.bottom < estHeight + 24 && rect.top > window.innerHeight - rect.bottom) {
+      actualDir = 'up';
+    }
+
+    let left = align === 'right' ? rect.right - popWidth : rect.left;
+    left = Math.max(margin, Math.min(window.innerWidth - popWidth - margin, left));
+
+    if (actualDir === 'up') {
+      setCoords({
+        bottom: window.innerHeight - rect.top + 8,
+        left,
+        width: popWidth,
+        actualDir,
+      });
+    } else {
+      setCoords({
+        top: rect.bottom + 8,
+        left,
+        width: popWidth,
+        actualDir,
+      });
+    }
+  }, [align, direction, isMobile, options.length]);
+
+  useLayoutEffect(() => {
+    if (!open || isMobile) return;
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, isMobile, updatePosition]);
+
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (!isMobile && !rootRef.current?.contains(e.target as Node)) {
+      if (isMobile) return;
+      const target = e.target as Node;
+      if (!triggerRef.current?.contains(target) && !popoverRef.current?.contains(target)) {
         setOpen(false);
       }
     };
@@ -115,16 +175,80 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
       );
     });
 
+  const portalContent =
+    typeof document !== 'undefined'
+      ? createPortal(
+          <AnimatePresence>
+            {open &&
+              (isMobile ? (
+                /* Native Mobile / Android Bottom Sheet */
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setOpen(false)}
+                  className="fixed inset-0 z-[90] flex items-end bg-black/50 backdrop-blur-xs"
+                >
+                  <motion.div
+                    initial={{ y: '100%' }}
+                    animate={{ y: 0 }}
+                    exit={{ y: '100%' }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full max-h-[75dvh] overflow-y-auto rounded-t-3xl border-t border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#15171F] px-3 pt-2.5 pb-6 safe-pb shadow-2xl"
+                  >
+                    <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+                    <div className="mb-2 flex items-center justify-between px-3">
+                      <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                        {title || '请选择'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setOpen(false)}
+                        className="rounded-full p-1 text-zinc-400"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="space-y-1">{renderOptions(true)}</div>
+                  </motion.div>
+                </motion.div>
+              ) : coords ? (
+                /* Desktop Floating Glass Popover (Viewport-Clamped Portal) */
+                <motion.div
+                  ref={popoverRef}
+                  initial={{ opacity: 0, scale: 0.96, y: coords.actualDir === 'up' ? 6 : -6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: coords.actualDir === 'up' ? 4 : -4 }}
+                  transition={{ type: 'spring', stiffness: 480, damping: 34 }}
+                  style={{
+                    position: 'fixed',
+                    left: coords.left,
+                    width: coords.width,
+                    ...(coords.bottom !== undefined ? { bottom: coords.bottom } : {}),
+                    ...(coords.top !== undefined ? { top: coords.top } : {}),
+                  }}
+                  className="z-[90] max-h-[340px] overflow-y-auto rounded-2xl border border-black/[0.085] dark:border-white/[0.12] bg-white/95 dark:bg-[#171922]/96 backdrop-blur-2xl p-1.5 shadow-[0_18px_48px_-12px_rgba(0,0,0,0.22)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_52px_-12px_rgba(0,0,0,0.75)]"
+                >
+                  {renderOptions(false)}
+                </motion.div>
+              ) : null)}
+          </AnimatePresence>,
+          document.body,
+        )
+      : null;
+
   return (
-    <div ref={rootRef} className="relative inline-block shrink-0">
+    <div className="relative inline-block shrink-0">
       <motion.button
+        ref={triggerRef}
         type="button"
         whileTap={{ scale: 0.95 }}
         onClick={() => setOpen((o) => !o)}
         title={title}
         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 sm:py-1 text-[11.5px] font-medium whitespace-nowrap transition-all cursor-pointer ${
           open
-            ? 'border-black/[0.15] dark:border-white/[0.2] bg-white dark:bg-white/[0.1] text-zinc-900 dark:text-white shadow-xs'
+            ? 'border-black/[0.15] dark:border-white/[0.2] bg-white dark:bg-white/[0.11] text-zinc-900 dark:text-white shadow-xs'
             : 'border-transparent bg-black/[0.045] dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.1]'
         }`}
       >
@@ -136,57 +260,7 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
           }`}
         />
       </motion.button>
-
-      <AnimatePresence>
-        {open &&
-          (isMobile ? (
-            /* Native Mobile / Android Bottom Sheet */
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setOpen(false)}
-              className="fixed inset-0 z-[70] flex items-end bg-black/50 backdrop-blur-xs"
-            >
-              <motion.div
-                initial={{ y: '100%' }}
-                animate={{ y: 0 }}
-                exit={{ y: '100%' }}
-                transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-h-[75dvh] overflow-y-auto rounded-t-3xl border-t border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#171920] px-3 pt-2.5 pb-6 safe-pb shadow-2xl"
-              >
-                <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
-                <div className="mb-2 flex items-center justify-between px-3">
-                  <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                    {title || '请选择'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setOpen(false)}
-                    className="rounded-full p-1 text-zinc-400"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-                <div className="space-y-1">{renderOptions(true)}</div>
-              </motion.div>
-            </motion.div>
-          ) : (
-            /* Desktop Floating Glass Popover */
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: direction === 'up' ? 6 : -6 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: direction === 'up' ? 4 : -4 }}
-              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-              className={`absolute z-50 min-w-[220px] max-w-[280px] overflow-hidden rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/95 dark:bg-[#1A1C23]/95 backdrop-blur-2xl p-1.5 shadow-[0_16px_44px_-10px_rgba(0,0,0,0.22)] dark:shadow-[0_18px_48px_-10px_rgba(0,0,0,0.68)] ${
-                direction === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'
-              } ${align === 'right' ? 'right-0' : 'left-0'}`}
-            >
-              {renderOptions(false)}
-            </motion.div>
-          ))}
-      </AnimatePresence>
+      {portalContent}
     </div>
   );
 };

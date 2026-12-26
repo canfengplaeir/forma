@@ -13,12 +13,14 @@
     "windows": [
       {
         "title": "Forma — Intelligent UI",
-        "width": 1220,
-        "height": 820,
+        "width": 1240,
+        "height": 840,
         "minWidth": 420,
         "minHeight": 600,
         "resizable": true,
-        "center": true
+        "center": true,
+        "decorations": false,
+        "shadow": true
       }
     ],
     "security": {

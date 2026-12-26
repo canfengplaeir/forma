@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Coffee, Pause, Play, RotateCcw, Timer } from 'lucide-react';
 import type { PomodoroWidgetData, PomodoroWidgetState } from '@forma/core';
@@ -56,36 +56,49 @@ export const PomodoroWidget: React.FC<Props> = ({
   const [phase, setPhase] = useState<'work' | 'break'>('work');
   const [secondsLeft, setSecondsLeft] = useState(workMins * 60);
   const [running, setRunning] = useState(false);
+  const completedRef = useRef(state?.completedSessions ?? 0);
+  completedRef.current = state?.completedSessions ?? 0;
 
   const completed = state?.completedSessions ?? 0;
   const totalSeconds = (phase === 'work' ? workMins : breakMins) * 60;
   const progress = Math.min(1, Math.max(0, 1 - secondsLeft / Math.max(1, totalSeconds)));
 
+  // Keep duration in sync if workMinutes/breakMinutes arrive while streaming and timer hasn't started
+  useEffect(() => {
+    if (!running) {
+      setSecondsLeft((phase === 'work' ? workMins : breakMins) * 60);
+    }
+  }, [workMins, breakMins, phase, running]);
+
+  // Pure countdown tick (no side effects inside state updater — React 19 StrictMode safe)
   useEffect(() => {
     if (!running) return;
     const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev > 1) return prev - 1;
-        playGentleChime();
-        setRunning(false);
-        if (phase === 'work') {
-          const nextCount = completed + 1;
-          onStateChange?.({
-            kind: 'pomodoro',
-            completedSessions: nextCount,
-            updatedAt: new Date().toISOString(),
-          });
-          onComplete?.(data.title || '专注番茄钟', nextCount);
-          setPhase('break');
-          return breakMins * 60;
-        } else {
-          setPhase('work');
-          return workMins * 60;
-        }
-      });
+      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [running, phase, workMins, breakMins, completed, data.title, onComplete, onStateChange]);
+  }, [running]);
+
+  // Trigger completion side effects cleanly once when countdown hits 0
+  useEffect(() => {
+    if (!running || secondsLeft > 0) return;
+    playGentleChime();
+    setRunning(false);
+    if (phase === 'work') {
+      const nextCount = completedRef.current + 1;
+      onStateChange?.({
+        kind: 'pomodoro',
+        completedSessions: nextCount,
+        updatedAt: new Date().toISOString(),
+      });
+      onComplete?.(data.title || '专注番茄钟', nextCount);
+      setPhase('break');
+      setSecondsLeft(breakMins * 60);
+    } else {
+      setPhase('work');
+      setSecondsLeft(workMins * 60);
+    }
+  }, [running, secondsLeft, phase, workMins, breakMins, data.title, onComplete, onStateChange]);
 
   const switchPhase = (nextPhase: 'work' | 'break') => {
     setRunning(false);

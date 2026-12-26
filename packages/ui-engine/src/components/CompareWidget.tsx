@@ -31,7 +31,7 @@ export const CompareWidget: React.FC<Props> = ({ data, streaming, pinned, onPinT
           <table className="min-w-full border-collapse text-sm">
             <thead>
               <tr>
-                <th className="sticky left-0 z-10 border-b border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8] dark:bg-[#1C1F26] px-3.5 py-3 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                <th className="sticky left-0 z-10 border-b border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8] dark:bg-[#1C1F26] px-3.5 py-3 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400 shadow-[1px_0_0_rgba(0,0,0,0.06)] dark:shadow-[1px_0_0_rgba(255,255,255,0.07)]">
                   维度
                 </th>
                 {columns.map((col, idx) => (
@@ -64,7 +64,7 @@ export const CompareWidget: React.FC<Props> = ({ data, streaming, pinned, onPinT
             <tbody>
               {rows.map((row, rIdx) => (
                 <tr key={rIdx} className="even:bg-black/[0.015] dark:even:bg-white/[0.015]">
-                  <td className="sticky left-0 border-t border-black/[0.05] dark:border-white/[0.05] bg-white dark:bg-[#16181D] px-3.5 py-3 text-xs font-semibold text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
+                  <td className="sticky left-0 border-t border-black/[0.05] dark:border-white/[0.05] bg-white dark:bg-[#16181D] px-3.5 py-3 text-xs font-semibold text-zinc-600 dark:text-zinc-300 whitespace-nowrap shadow-[1px_0_0_rgba(0,0,0,0.06)] dark:shadow-[1px_0_0_rgba(255,255,255,0.07)]">
                     {row.dimension}
                   </td>
                   {columns.map((col, cIdx) => (

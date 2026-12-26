@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookMarked,
@@ -130,6 +131,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     void getTauriRuntimeInfo().then(setTauriInfo);
   }, []);
+
+  useEffect(() => {
+    if (!previewPlugin) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewPlugin(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previewPlugin]);
   const [apiTestMsg, setApiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [apiTesting, setApiTesting] = useState(false);
   const [serverTestMsg, setServerTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -1846,59 +1856,63 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </motion.section>
         )}
-        {/* Live Plugin Sandbox Preview Modal */}
-        <AnimatePresence>
-          {previewPlugin && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setPreviewPlugin(null)}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
-            >
-              <motion.div
-                initial={{ opacity: 0, scale: 0.96, y: 10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.96, y: 10 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-2xl overflow-hidden rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F6F6F3] dark:bg-[#0E1015] p-5 shadow-2xl"
-              >
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    实时沙箱预览：{previewPlugin.plugin.name}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewPlugin(null)}
-                    className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+        {/* Live Plugin Sandbox Preview Modal (Portaled to document.body) */}
+        {typeof document !== 'undefined' &&
+          createPortal(
+            <AnimatePresence>
+              {previewPlugin && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setPreviewPlugin(null)}
+                  className="fixed inset-0 z-[85] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+                >
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: 10 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full max-w-2xl max-h-[86vh] overflow-y-auto rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F6F6F3] dark:bg-[#0E1015] p-5 shadow-2xl"
                   >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-                <WidgetBlockRenderer
-                  segment={{
-                    kind: 'widget',
-                    id: `preview-${previewPlugin.plugin.id}`,
-                    widgetType: previewPlugin.plugin.widgetType,
-                    status: 'complete',
-                    raw: JSON.stringify(previewPlugin.sampleData),
-                    data: previewPlugin.sampleData,
-                    title: previewPlugin.plugin.name,
-                  }}
-                  userPlugins={[
-                    {
-                      ...previewPlugin.plugin,
-                      createdAt: '',
-                      updatedAt: '',
-                    },
-                  ]}
-                  isDark={isDark}
-                />
-              </motion.div>
-            </motion.div>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        实时沙箱预览：{previewPlugin.plugin.name}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewPlugin(null)}
+                        className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <WidgetBlockRenderer
+                      segment={{
+                        kind: 'widget',
+                        id: `preview-${previewPlugin.plugin.id}`,
+                        widgetType: previewPlugin.plugin.widgetType,
+                        status: 'complete',
+                        raw: JSON.stringify(previewPlugin.sampleData),
+                        data: previewPlugin.sampleData,
+                        title: previewPlugin.plugin.name,
+                      }}
+                      userPlugins={[
+                        {
+                          ...previewPlugin.plugin,
+                          createdAt: '',
+                          updatedAt: '',
+                        },
+                      ]}
+                      isDark={isDark}
+                    />
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>,
+            document.body,
           )}
-        </AnimatePresence>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import type { ChartWidgetData } from '@forma/core';
 import { WidgetShell } from './WidgetShell.js';
@@ -13,6 +13,7 @@ interface Props {
 const PALETTE = ['#2563eb', '#10b981', '#f59e0b', '#e11d48', '#0ea5e9', '#8b5cf6'];
 
 export const ChartWidget: React.FC<Props> = ({ data, streaming, pinned, onPinToggle }) => {
+  const gradPrefix = useId().replace(/:/g, '');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const chartType = data.chartType || 'line';
   const xKey = data.xKey || 'name';
@@ -116,7 +117,14 @@ export const ChartWidget: React.FC<Props> = ({ data, streaming, pinned, onPinTog
                 {series.map((s, idx) => {
                   const color = s.color || PALETTE[idx % PALETTE.length];
                   return (
-                    <linearGradient key={s.key} id={`forma-grad-${idx}`} x1="0" y1="0" x2="0" y2="1">
+                    <linearGradient
+                      key={s.key}
+                      id={`forma-grad-${gradPrefix}-${idx}`}
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
                       <stop offset="0%" stopColor={color} stopOpacity="0.24" />
                       <stop offset="100%" stopColor={color} stopOpacity="0.01" />
                     </linearGradient>
@@ -205,7 +213,7 @@ export const ChartWidget: React.FC<Props> = ({ data, streaming, pinned, onPinTog
                     return (
                       <g key={s.key}>
                         {(chartType === 'area' || series.length === 1) && (
-                          <path d={areaPath} fill={`url(#forma-grad-${sIdx})`} />
+                          <path d={areaPath} fill={`url(#forma-grad-${gradPrefix}-${sIdx})`} />
                         )}
                         <path
                           d={linePath}

@@ -44,6 +44,60 @@ fn get_runtime_info(app: AppHandle) -> RuntimeInfo {
     }
 }
 
+#[tauri::command]
+fn window_minimize(app: AppHandle) {
+    #[cfg(desktop)]
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.minimize();
+    }
+    let _ = app;
+}
+
+#[tauri::command]
+fn window_toggle_maximize(app: AppHandle) -> bool {
+    #[cfg(desktop)]
+    if let Some(win) = app.get_webview_window("main") {
+        let is_max = win.is_maximized().unwrap_or(false);
+        if is_max {
+            let _ = win.unmaximize();
+            return false;
+        } else {
+            let _ = win.maximize();
+            return true;
+        }
+    }
+    let _ = app;
+    false
+}
+
+#[tauri::command]
+fn window_is_maximized(app: AppHandle) -> bool {
+    #[cfg(desktop)]
+    if let Some(win) = app.get_webview_window("main") {
+        return win.is_maximized().unwrap_or(false);
+    }
+    let _ = app;
+    false
+}
+
+#[tauri::command]
+fn window_hide_to_tray(app: AppHandle) {
+    #[cfg(desktop)]
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.hide();
+    }
+    let _ = app;
+}
+
+#[tauri::command]
+fn window_start_dragging(app: AppHandle) {
+    #[cfg(desktop)]
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.start_dragging();
+    }
+    let _ = app;
+}
+
 #[cfg(desktop)]
 fn show_and_focus_main(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
@@ -148,6 +202,11 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             get_runtime_info,
+            window_minimize,
+            window_toggle_maximize,
+            window_is_maximized,
+            window_hide_to_tray,
+            window_start_dragging,
             storage::read_native_workspace,
             storage::write_native_workspace,
             vault::inspect_native_vault,
@@ -163,12 +222,18 @@ pub fn run() {
         });
 
     #[cfg(desktop)]
-    let builder = builder.on_window_event(|window, event| {
+    let builder = builder.on_window_event(|window, event| match event {
         // Minimize to Windows System Tray instead of killing active timers & auto-sync
-        if let WindowEvent::CloseRequested { api, .. } = event {
+        WindowEvent::CloseRequested { api, .. } => {
             let _ = window.hide();
             api.prevent_close();
         }
+        // Keep custom frameless titlebar maximize/restore button state synchronized
+        WindowEvent::Resized(_) => {
+            let is_max = window.is_maximized().unwrap_or(false);
+            let _ = window.emit("forma://window-maximized", is_max);
+        }
+        _ => {}
     });
 
     builder

@@ -123,8 +123,55 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
   return nativeSaved ?? idbSaved ?? createEmptyWorkspace();
 }
 
-export async function saveWorkspace(snapshot: WorkspaceSnapshot): Promise<void> {
+let pendingWorkspace: WorkspaceSnapshot | null = null;
+let saveTimer: number | null = null;
+
+async function commitWorkspaceSave(snapshot: WorkspaceSnapshot): Promise<void> {
   await Promise.all([idbSet(WORKSPACE_KEY, snapshot), writeNativeWorkspace(snapshot)]);
+}
+
+/**
+ * Debounced workspace save (~380ms) to avoid 60Hz full-JSON disk thrashing
+ * during high-speed LLM streaming while guaranteeing zero data loss on flush/exit.
+ */
+export function saveWorkspace(snapshot: WorkspaceSnapshot, immediate = false): Promise<void> {
+  pendingWorkspace = snapshot;
+  if (immediate || typeof window === 'undefined') {
+    if (saveTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    const snap = pendingWorkspace;
+    pendingWorkspace = null;
+    return commitWorkspaceSave(snap);
+  }
+  if (saveTimer !== null) window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    saveTimer = null;
+    if (!pendingWorkspace) return;
+    const snap = pendingWorkspace;
+    pendingWorkspace = null;
+    void commitWorkspaceSave(snap);
+  }, 380);
+  return Promise.resolve();
+}
+
+export function flushWorkspaceSave(): void {
+  if (!pendingWorkspace) return;
+  if (saveTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  const snap = pendingWorkspace;
+  pendingWorkspace = null;
+  void commitWorkspaceSave(snap);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', flushWorkspaceSave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushWorkspaceSave();
+  });
 }
 
 export async function loadSettings(): Promise<AppSettings> {

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookMarked,
@@ -307,7 +308,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [filtered, onClose, open, selectedIdx]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -316,7 +319,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.14 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 backdrop-blur-sm pt-[12vh] px-4"
+          className="fixed inset-0 z-[85] flex items-start justify-center bg-black/48 backdrop-blur-sm pt-[12vh] px-4"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: -8 }}
@@ -324,7 +327,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             exit={{ opacity: 0, scale: 0.96, y: -8 }}
             transition={{ type: 'spring', stiffness: 450, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl overflow-hidden rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/95 dark:bg-[#16181D]/95 backdrop-blur-xl shadow-2xl"
+            className="w-full max-w-xl overflow-hidden rounded-2xl border border-black/[0.085] dark:border-white/[0.12] bg-white/95 dark:bg-[#15171F]/96 backdrop-blur-2xl shadow-[0_24px_64px_-16px_rgba(0,0,0,0.3)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_28px_72px_-16px_rgba(0,0,0,0.8)]"
           >
             <div className="flex items-center gap-3 border-b border-black/[0.06] dark:border-white/[0.07] px-4 py-3.5">
               <Search className="h-4 w-4 text-zinc-400" />
@@ -392,9 +395,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 })
               )}
             </div>
+
+            <div className="flex items-center justify-between border-t border-black/[0.05] dark:border-white/[0.06] bg-[#FAFAF8]/80 dark:bg-white/[0.02] px-4 py-2 text-[10.5px] text-zinc-400">
+              <span>↑↓ 选择 · Enter 执行</span>
+              <span>{filtered.length} 项结果</span>
+            </div>
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 };

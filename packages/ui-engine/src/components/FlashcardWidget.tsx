@@ -117,22 +117,22 @@ export const FlashcardWidget: React.FC<Props> = ({
                   animate={{ rotateY: flipped ? 180 : 0 }}
                   transition={{ type: 'spring', stiffness: 260, damping: 24 }}
                   style={{ transformStyle: 'preserve-3d' }}
-                  className="relative min-h-[172px] w-full cursor-pointer select-none"
+                  className="grid min-h-[184px] w-full cursor-pointer select-none"
                 >
                   {/* Front face */}
                   <div
-                    style={{ backfaceVisibility: 'hidden' }}
-                    className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-gradient-to-b from-[#FAFAF8] to-[#F3F3EE] dark:from-[#1C1F26] dark:to-[#171920] p-6 text-center shadow-xs"
+                    style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
+                    className="col-start-1 row-start-1 relative flex flex-col items-center justify-center rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-gradient-to-b from-[#FAFAF8] to-[#F2F2EC] dark:from-[#1B1E26] dark:to-[#151820] px-6 pt-11 pb-6 text-center shadow-xs"
                   >
                     <span className="absolute top-3.5 left-4 rounded-full bg-black/[0.05] dark:bg-white/[0.08] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                       Question
                     </span>
                     <RotateCw className="absolute top-3.5 right-4 h-3.5 w-3.5 text-zinc-400" />
-                    <p className="mt-3 text-[15px] font-medium leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap">
+                    <p className="text-[15px] font-medium leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap break-words max-w-full">
                       {card.front}
                     </p>
                     {card.hint && (
-                      <p className="mt-2 rounded-full bg-black/[0.035] dark:bg-white/[0.05] px-3 py-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                      <p className="mt-2.5 rounded-full bg-black/[0.04] dark:bg-white/[0.06] px-3 py-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                         提示：{card.hint}
                       </p>
                     )}
@@ -141,14 +141,18 @@ export const FlashcardWidget: React.FC<Props> = ({
 
                   {/* Back face */}
                   <div
-                    style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
-                    className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-blue-500/25 dark:border-sky-400/25 bg-gradient-to-b from-blue-50/70 to-white dark:from-sky-950/35 dark:to-[#171920] p-6 text-center shadow-xs"
+                    style={{
+                      backfaceVisibility: 'hidden',
+                      WebkitBackfaceVisibility: 'hidden',
+                      transform: 'rotateY(180deg)',
+                    }}
+                    className="col-start-1 row-start-1 relative flex flex-col items-center justify-center rounded-2xl border border-blue-500/25 dark:border-sky-400/25 bg-gradient-to-b from-blue-50/75 to-white dark:from-sky-950/40 dark:to-[#151820] px-6 pt-11 pb-6 text-center shadow-xs"
                   >
                     <span className="absolute top-3.5 left-4 rounded-full bg-blue-500/12 dark:bg-sky-400/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-700 dark:text-sky-300">
                       Answer
                     </span>
                     <RotateCw className="absolute top-3.5 right-4 h-3.5 w-3.5 text-blue-500/70 dark:text-sky-400/70" />
-                    <p className="mt-3 text-[15px] font-medium leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap">
+                    <p className="text-[15px] font-medium leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap break-words max-w-full">
                       {card.back}
                     </p>
                     <span className="mt-4 text-[11px] text-blue-600/70 dark:text-sky-400/70">
