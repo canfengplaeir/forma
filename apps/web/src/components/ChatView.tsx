@@ -13,6 +13,7 @@ import {
   Cpu,
   Download,
   FileText,
+  GitBranch,
   GraduationCap,
   ImagePlus,
   Layers,
@@ -103,6 +104,7 @@ interface ChatViewProps {
   onOpenStudy?: () => void;
   onToggleStarMessage?: (convId: string, msgId: string) => void;
   onToggleConversationTag?: (convId: string, tag: string) => void;
+  onForkConversation?: (convId: string, msgId: string) => void;
   externalDraft?: string | null;
   onConsumeExternalDraft?: () => void;
 }
@@ -298,6 +300,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenStudy,
   onToggleStarMessage,
   onToggleConversationTag,
+  onForkConversation,
   externalDraft,
   onConsumeExternalDraft,
 }) => {
@@ -1077,6 +1080,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 <span>{msg.starred ? '已收藏' : '收藏'}</span>
                               </button>
                             )}
+                            {conversation && onForkConversation && (
+                              <button
+                                type="button"
+                                onClick={() => onForkConversation(conversation.id, msg.id)}
+                                title="从此回复分叉出一个独立新对话"
+                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+                              >
+                                <GitBranch className="h-3.5 w-3.5" />
+                                <span>分叉</span>
+                              </button>
+                            )}
                             {isLastAssistant && (
                               <button
                                 type="button"
@@ -1087,10 +1101,33 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 <span>重新生成</span>
                               </button>
                             )}
-                            {msg.usage?.cacheHitTokens ? (
-                              <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300">
-                                Cache 命中 {msg.usage.cacheHitTokens.toLocaleString()}
-                              </span>
+                            {msg.usage &&
+                            (msg.usage.cacheHitTokens ||
+                              msg.usage.promptTokens ||
+                              msg.usage.completionTokens) ? (
+                              <div className="ml-auto flex items-center gap-1.5">
+                                {msg.usage.cacheHitTokens ? (
+                                  <span
+                                    title={`输入 ${msg.usage.promptTokens ?? 0} tokens · 缓存命中 ${msg.usage.cacheHitTokens} · 未命中 ${msg.usage.cacheMissTokens ?? 0}`}
+                                    className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300 tabular-nums"
+                                  >
+                                    Cache{' '}
+                                    {msg.usage.promptTokens
+                                      ? `${Math.round((msg.usage.cacheHitTokens / msg.usage.promptTokens) * 100)}%`
+                                      : msg.usage.cacheHitTokens.toLocaleString()}
+                                    {' · '}
+                                    {msg.usage.cacheHitTokens.toLocaleString()}
+                                  </span>
+                                ) : null}
+                                {msg.usage.completionTokens ? (
+                                  <span
+                                    title={`Prompt ${msg.usage.promptTokens ?? 0} / Completion ${msg.usage.completionTokens}`}
+                                    className="hidden sm:inline-flex rounded-full bg-black/[0.045] dark:bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] text-zinc-500 dark:text-zinc-400 tabular-nums"
+                                  >
+                                    {msg.usage.completionTokens.toLocaleString()} tok
+                                  </span>
+                                ) : null}
+                              </div>
                             ) : null}
                           </div>
                         )}

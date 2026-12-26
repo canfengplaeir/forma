@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Conversation, StudioThemePreset } from '@forma/core';
-import { isCardDue, resolveStudioTheme } from '@forma/core';
+import { BUILTIN_STUDIO_THEMES, isCardDue, resolveStudioTheme } from '@forma/core';
 import { formaPluginRegistry, useAppStore, type ActiveTab } from './store/useAppStore.js';
 import { ChatView } from './components/ChatView.js';
 import { ToastContainer } from './components/ToastContainer.js';
@@ -747,6 +747,9 @@ export const App: React.FC = () => {
         errorNotes={activeErrorNotes}
         memories={activeMemories}
         userPlugins={activeUserPlugins}
+        promptTemplates={Object.values(store.workspace.promptTemplates ?? {})}
+        themePresets={[...BUILTIN_STUDIO_THEMES, ...pluginThemes]}
+        providerProfiles={store.settings.providerProfiles ?? []}
         isDark={isDark}
         thinkingEnabled={store.settings.provider.thinkingEnabled}
         onNewChat={store.startNewConversation}
@@ -767,6 +770,15 @@ export const App: React.FC = () => {
         }
         onQuickSync={handleQuickSync}
         onRunPluginPrompt={(prompt) => void store.sendMessage(prompt)}
+        onInsertPromptTemplate={(prompt) => {
+          setSharedDraft(prompt);
+          store.setActiveTab('chat');
+        }}
+        onSelectThemePreset={(presetId) => {
+          store.updateSettings((prev) => ({ ...prev, themePreset: presetId }));
+          store.pushToast('已切换工作室配色主题', 'success');
+        }}
+        onApplyProviderProfile={store.applyProviderProfile}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -911,6 +923,7 @@ export const App: React.FC = () => {
                   onOpenStudy={() => store.setActiveTab('study')}
                   onToggleStarMessage={store.toggleStarMessage}
                   onToggleConversationTag={store.toggleConversationTag}
+                  onForkConversation={store.forkConversationFromMessage}
                   externalDraft={sharedDraft}
                   onConsumeExternalDraft={() => setSharedDraft(null)}
                 />

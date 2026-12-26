@@ -281,6 +281,38 @@ export function useAppStore() {
     [persistWorkspace, pushToast],
   );
 
+  const forkConversationFromMessage = useCallback(
+    (convId: string, messageId: string) => {
+      const source = workspace.conversations[convId];
+      if (!source) return;
+      const idx = source.messages.findIndex((m) => m.id === messageId);
+      if (idx === -1) return;
+      const now = new Date().toISOString();
+      const newConvId = uid('conv');
+      const sliced = source.messages.slice(0, idx + 1).map((m, i) => ({
+        ...m,
+        id: `${newConvId}-m${i}`,
+        updatedAt: now,
+      }));
+      const forked: Conversation = {
+        id: newConvId,
+        title: `${source.title.replace(/（分支）$/, '')}（分支）`,
+        messages: sliced,
+        tags: source.tags ? [...source.tags] : undefined,
+        createdAt: now,
+        updatedAt: now,
+      };
+      persistWorkspace((prev) => ({
+        ...prev,
+        conversations: { ...prev.conversations, [newConvId]: forked },
+      }));
+      setActiveConversationId(newConvId);
+      setActiveTab('chat');
+      pushToast('已从此节点分叉出新对话，可自由尝试新方向', 'success');
+    },
+    [persistWorkspace, pushToast, workspace.conversations],
+  );
+
   const updateWidgetState = useCallback(
     (widgetId: string, nextState: WidgetState) => {
       persistWorkspace((prev) => ({
@@ -1451,6 +1483,7 @@ export function useAppStore() {
     togglePinConversation,
     toggleConversationTag,
     toggleStarMessage,
+    forkConversationFromMessage,
     updateWidgetState,
     togglePinWidget,
     recordQuizMistake,

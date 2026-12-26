@@ -6,9 +6,11 @@ import {
   BookOpen,
   Brain,
   GraduationCap,
+  Layers,
   LayoutGrid,
   MessageSquare,
   Moon,
+  Palette,
   Pin,
   Plus,
   Puzzle,
@@ -16,14 +18,19 @@ import {
   Search,
   Settings,
   Sparkles,
+  Star,
   Sun,
 } from 'lucide-react';
-import type {
-  Conversation,
-  ErrorNote,
-  KnowledgeDoc,
-  UserComponentPlugin,
-  UserMemory,
+import {
+  DEFAULT_PROMPT_TEMPLATES,
+  type Conversation,
+  type ErrorNote,
+  type KnowledgeDoc,
+  type PromptTemplate,
+  type ProviderProfile,
+  type StudioThemePreset,
+  type UserComponentPlugin,
+  type UserMemory,
 } from '@forma/core';
 import type { ActiveTab } from '../store/useAppStore.js';
 
@@ -45,6 +52,9 @@ interface CommandPaletteProps {
   errorNotes?: ErrorNote[];
   memories?: UserMemory[];
   userPlugins?: UserComponentPlugin[];
+  promptTemplates?: PromptTemplate[];
+  themePresets?: StudioThemePreset[];
+  providerProfiles?: ProviderProfile[];
   isDark: boolean;
   thinkingEnabled: boolean;
   onNewChat: () => void;
@@ -55,6 +65,9 @@ interface CommandPaletteProps {
   onToggleThinking: () => void;
   onQuickSync: () => void;
   onRunPluginPrompt?: (prompt: string) => void;
+  onInsertPromptTemplate?: (prompt: string) => void;
+  onSelectThemePreset?: (presetId: string) => void;
+  onApplyProviderProfile?: (profileId: string) => void;
 }
 
 function buildSnippet(text: string, q: string): string {
@@ -74,6 +87,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   errorNotes = [],
   memories = [],
   userPlugins = [],
+  promptTemplates = [],
+  themePresets = [],
+  providerProfiles = [],
   isDark,
   thinkingEnabled,
   onNewChat,
@@ -84,6 +100,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onToggleThinking,
   onQuickSync,
   onRunPluginPrompt,
+  onInsertPromptTemplate,
+  onSelectThemePreset,
+  onApplyProviderProfile,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -186,16 +205,64 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }
     }
 
-    return [...core, ...pluginCmds];
+    const extraCmds: CommandAction[] = [];
+    if (onSelectThemePreset) {
+      for (const preset of themePresets) {
+        extraCmds.push({
+          id: `theme-preset-${preset.id}`,
+          group: '配色主题',
+          label: `切换工作室配色：${preset.name}`,
+          hint: preset.tagline,
+          icon: <Palette className="h-4 w-4 text-violet-500" />,
+          run: () => onSelectThemePreset(preset.id),
+        });
+      }
+    }
+    if (onApplyProviderProfile) {
+      for (const prof of providerProfiles) {
+        extraCmds.push({
+          id: `provider-prof-${prof.id}`,
+          group: '模型档案',
+          label: `切换模型档案：${prof.name}`,
+          hint: `${prof.model} · ${prof.baseUrl.replace(/^https?:\/\//, '')}`,
+          icon: <Layers className="h-4 w-4 text-sky-500" />,
+          run: () => onApplyProviderProfile(prof.id),
+        });
+      }
+    }
+    if (onInsertPromptTemplate) {
+      const mergedTemplates = [
+        ...promptTemplates.filter((t) => !t.deletedAt),
+        ...DEFAULT_PROMPT_TEMPLATES,
+      ];
+      for (const tpl of mergedTemplates) {
+        extraCmds.push({
+          id: `prompt-tpl-${tpl.id}`,
+          group: '提示词模板',
+          label: tpl.title,
+          hint: `${tpl.category} · ${tpl.prompt.slice(0, 42)}`,
+          icon: <BookOpen className="h-4 w-4 text-indigo-500" />,
+          run: () => onInsertPromptTemplate(tpl.prompt),
+        });
+      }
+    }
+
+    return [...core, ...pluginCmds, ...extraCmds];
   }, [
     isDark,
+    onApplyProviderProfile,
+    onInsertPromptTemplate,
     onLoadDemo,
     onNavigate,
     onNewChat,
     onQuickSync,
     onRunPluginPrompt,
+    onSelectThemePreset,
     onToggleTheme,
     onToggleThinking,
+    promptTemplates,
+    providerProfiles,
+    themePresets,
     thinkingEnabled,
     userPlugins,
   ]);
@@ -285,7 +352,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }
     }
 
-    // 5. Search Long-Term Memories
+    // 5. Search Starred Insights
+    for (const c of conversations) {
+      for (const m of c.messages) {
+        if (!m.starred) continue;
+        if (m.content.toLowerCase().includes(q) || c.title.toLowerCase().includes(q)) {
+          hits.push({
+            id: `star-${c.id}-${m.id}`,
+            group: '星标精华',
+            label: buildSnippet(m.content, q),
+            hint: `来自：${c.title}`,
+            icon: <Star className="h-4 w-4 text-amber-500 fill-current" />,
+            run: () => onSelectConversation(c.id),
+          });
+        }
+      }
+    }
+
+    // 6. Search Long-Term Memories
     for (const mem of memories) {
       if (mem.deletedAt) continue;
       if (mem.content.toLowerCase().includes(q) || mem.category.toLowerCase().includes(q)) {

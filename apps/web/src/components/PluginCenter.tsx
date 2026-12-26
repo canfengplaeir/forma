@@ -69,7 +69,7 @@ interface PluginCenterProps {
 
 type PluginTab = 'marketplace' | 'installed' | 'mcp' | 'studio';
 
-const STUDIO_STARTERS: Record<'ui' | 'tool' | 'hybrid', NormalizedPluginPackage> = {
+const STUDIO_STARTERS: Record<'ui' | 'tool' | 'hybrid' | 'theme', NormalizedPluginPackage> = {
   ui: {
     id: 'custom-note-card',
     manifestVersion: 2,
@@ -214,6 +214,40 @@ const STUDIO_STARTERS: Record<'ui' | 'tool' | 'hybrid', NormalizedPluginPackage>
     document.getElementById('lang').textContent = '· ' + (d.language || '');
   </script>
 </body></html>`,
+  },
+  theme: {
+    id: 'custom-rose-theme',
+    manifestVersion: 2,
+    name: '绯樱暮色工作室主题（Theme Plugin）',
+    version: '1.0.0',
+    author: 'Forma Developer',
+    category: 'custom',
+    widgetType: '',
+    description: '纯主题插件示例：安装启用后会在「外观与备份」及 Ctrl+K 命令面板自动新增一套专属昼夜配色。',
+    permissions: [],
+    promptInstruction: '',
+    templateHtml: '',
+    themePreset: {
+      name: 'Sakura 绯樱暮色',
+      tagline: '轻盈樱粉高光与暖灰纸感',
+      swatches: ['#fdf7f8', '#e11d48', '#141115'],
+      light: {
+        bg: '#fdf7f8',
+        sidebar: '#f7ecee',
+        surface: '#ffffff',
+        accent: '#e11d48',
+        glowA: 'rgba(225, 29, 72, 0.065)',
+        glowB: 'rgba(244, 114, 182, 0.05)',
+      },
+      dark: {
+        bg: '#110d10',
+        sidebar: '#171115',
+        surface: '#1f171d',
+        accent: '#fb7185',
+        glowA: 'rgba(251, 113, 133, 0.09)',
+        glowB: 'rgba(192, 132, 252, 0.06)',
+      },
+    },
   },
 };
 
@@ -1476,6 +1510,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                     { id: 'ui', label: '交互 UI 卡片' },
                     { id: 'tool', label: '纯联网 API 工具' },
                     { id: 'hybrid', label: '全栈混合插件' },
+                    { id: 'theme', label: '配色主题插件' },
                   ] as const
                 ).map((st) => (
                   <button

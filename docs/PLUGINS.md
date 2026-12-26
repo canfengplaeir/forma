@@ -4,16 +4,18 @@ Forma 提供跨平台（Windows + Android + 离线 PWA）的 **Manifest v2 插�
 
 ---
 
-## 6 大核心扩展点
+## 8 大核心扩展点
 
 一个 `.forma-plugin.json` 可以单独实现以下任意 1 项，也可以自由组合成全栈插件：
 
 1. **交互沙箱 UI 组件（`widgetType` + `templateHtml`）**：在严格 CSP 隔离的 `iframe` 沙箱中渲染自定义 HTML/CSS/SVG/Canvas 界面，支持深浅色主题变量与状态跨端持久化。
 2. **双向主机 RPC SDK（`window.forma` v2）**：在沙箱内调用主机能力（保存状态、向 AI 追问、弹通知、复制文本、一键写入 FSRS 闪卡/长期记忆、检索本地知识库）。
-3. **声明式 Agent HTTP 工具（`tools`）**：为 DeepSeek V4 / OpenAI 兼容模型注入外部 REST API 工具，支持 `{{arg}}` 与 `{{settings.key}}` 模板插值、自定义请求头、域名白名单与点路径结果裁剪（`responsePath`）。
+3. **声明式 Agent HTTP 工具（`tools`）**：为 DeepSeek V4 / OpenAI 兼容模型注入外部 REST API 工具，支持 `{{arg}}` 与 `{{settings.key}}` 模板插值、自定义请求头、域名白名单、点路径结果裁剪（`responsePath`）以及可选的 `useServerProxy: true`（经由自建 Forma Server `/api/plugin/fetch` 转发绕过浏览器 CORS 限制）。
 4. **自动生成插件设置表单（`settingsSchema`）**：声明 `string` / `secret` / `number` / `boolean` / `select` 配置项，普通项自动跨端同步，**密钥项（`secret`）仅存本机 IndexedDB 绝不泄露给沙箱 UI 或同步仓库**。
 5. **`/` 斜杠快捷指令（`slashCommands`）**：启用后自动融合进对话输入框的 `/` 菜单。
 6. **`Ctrl+K` 全局命令与提示词注入（`paletteCommands` + `systemPromptSnippet`）**：支持无界面（Headless）纯工具/工作流插件直接扩展全局命令面板与系统行为。
+7. **工作室配色主题插件（`themePreset`）**：只需声明昼/夜 CSS 色板变量即可为 Forma 扩展全新全局主题，启用后自动出现在「外观与备份」与 `Ctrl+K`。
+8. **MCP (Model Context Protocol) 远程工具扩展**：在「插件中心 → MCP 扩展」填入任意 Streamable HTTP / JSON-RPC 2.0 MCP 服务地址（支持服务端 `/api/mcp/proxy` 免 CORS 代理），自动发现全部工具并注入对话。
 
 ---
 
@@ -132,4 +134,4 @@ Forma 提供跨平台（Windows + Android + 离线 PWA）的 **Manifest v2 插�
 }
 ```
 
-用户在 **插件中心 → 导入 / 开发工坊** 粘贴该索引 URL，即可浏览并一键批量安装全部插件。参考内置示例：[examples/plugins/focus-ambient.forma-plugin.json](../examples/plugins/focus-ambient.forma-plugin.json)。
+用户在 **插件中心 → 导入 / 开发工坊** 粘贴该索引 URL，即可浏览并一键批量安装全部插件；也可以在 **已安装** 页面点「打包导出全部插件」将当前所有插件一键备份为合集 JSON。参考内置示例：[examples/plugins/focus-ambient.forma-plugin.json](../examples/plugins/focus-ambient.forma-plugin.json)。
