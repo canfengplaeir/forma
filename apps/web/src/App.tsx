@@ -21,8 +21,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { Conversation } from '@forma/core';
-import { isCardDue } from '@forma/core';
+import type { Conversation, StudioThemePreset } from '@forma/core';
+import { isCardDue, resolveStudioTheme } from '@forma/core';
 import { formaPluginRegistry, useAppStore, type ActiveTab } from './store/useAppStore.js';
 import { ChatView } from './components/ChatView.js';
 import { WorkspaceView } from './components/WorkspaceView.js';
@@ -212,9 +212,38 @@ export const App: React.FC = () => {
   const isDark =
     store.settings.theme === 'dark' || (store.settings.theme === 'system' && systemDark);
 
+  const activeUserPlugins = useMemo(
+    () => Object.values(store.workspace.userPlugins ?? {}).filter((p) => !p.deletedAt),
+    [store.workspace.userPlugins],
+  );
+
+  const pluginThemes = useMemo<StudioThemePreset[]>(
+    () =>
+      activeUserPlugins
+        .filter((p) => p.enabled && p.themePreset)
+        .map((p) => ({
+          id: `plugin:${p.id}`,
+          name: p.themePreset!.name,
+          tagline: p.themePreset!.tagline || `由插件「${p.name}」提供`,
+          swatches: p.themePreset!.swatches,
+          light: p.themePreset!.light,
+          dark: p.themePreset!.dark,
+        })),
+    [activeUserPlugins],
+  );
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
-  }, [isDark]);
+    const preset = resolveStudioTheme(store.settings.themePreset, pluginThemes);
+    const palette = isDark ? preset.dark : preset.light;
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--forma-bg', palette.bg);
+    rootStyle.setProperty('--forma-sidebar', palette.sidebar);
+    rootStyle.setProperty('--forma-surface', palette.surface);
+    rootStyle.setProperty('--forma-accent', palette.accent);
+    rootStyle.setProperty('--forma-glow-a', palette.glowA);
+    rootStyle.setProperty('--forma-glow-b', palette.glowB);
+  }, [isDark, store.settings.themePreset, pluginThemes]);
 
   const dueCardsCount = useMemo(
     () => Object.values(store.workspace.flashcards).filter((c) => isCardDue(c)).length,
@@ -237,10 +266,6 @@ export const App: React.FC = () => {
   const activeKnowledgeDocs = useMemo(
     () => Object.values(store.workspace.knowledgeDocs ?? {}).filter((d) => !d.deletedAt),
     [store.workspace.knowledgeDocs],
-  );
-  const activeUserPlugins = useMemo(
-    () => Object.values(store.workspace.userPlugins ?? {}).filter((p) => !p.deletedAt),
-    [store.workspace.userPlugins],
   );
 
   const canQuickSync =
@@ -293,7 +318,7 @@ export const App: React.FC = () => {
           : '设置与插件中心';
 
   const renderSidebar = (isMobile = false) => (
-    <div className="flex h-full flex-col bg-[#EFEEE9] dark:bg-[#0E1015] border-r border-black/[0.06] dark:border-white/[0.065]">
+    <div className="flex h-full flex-col bg-[var(--forma-sidebar)] border-r border-black/[0.06] dark:border-white/[0.065]">
       {/* Brand Header (hidden on desktop Tauri frameless since DesktopTitlebar owns the brand & toggle) */}
       {(!desktopFrameless || isMobile) && (
         <div className={`flex items-center justify-between px-4 py-3.5 ${isMobile ? 'safe-pt' : ''}`}>
@@ -609,7 +634,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F7F6F2] dark:bg-[#090A0E] ${
+      className={`flex h-[100dvh] w-full flex-col overflow-hidden bg-[var(--forma-bg)] ${
         desktopFrameless && !windowMaximized
           ? 'border border-black/[0.12] dark:border-white/[0.11]'
           : ''
@@ -811,6 +836,7 @@ export const App: React.FC = () => {
                   onQuizMistake={store.recordQuizMistake}
                   onFlashcardRate={store.rateWidgetFlashcard}
                   onPomodoroComplete={(title, count) => {
+                    store.recordStudyActivity('pomodoro', 1);
                     store.pushToast(`🍅 「${title}」已完成第 ${count} 轮专注，休息一下吧！`, 'success');
                     void sendNativeNotification(
                       'Forma 专注轮次已完成',
@@ -861,10 +887,13 @@ export const App: React.FC = () => {
                   flashcards={Object.values(store.workspace.flashcards)}
                   errorNotes={Object.values(store.workspace.errorNotes)}
                   knowledgeDocs={activeKnowledgeDocs}
+                  studyActivity={store.workspace.studyActivity}
                   onRateCard={store.reviewFlashcardById}
                   onCreateFlashcard={(deck, front, back, hint) =>
                     store.addFlashcardsBatch(deck, [{ front, back, hint }])
                   }
+                  onDeleteFlashcard={store.deleteFlashcard}
+                  onImportAnki={(raw, deck) => store.importAnkiFlashcards(raw, deck)}
                   onToggleErrorMastered={store.toggleErrorMastered}
                   onAskExplainMistake={(prompt) => void store.sendMessage(prompt)}
                   onAddKnowledgeDoc={store.addKnowledgeDoc}

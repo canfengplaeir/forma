@@ -179,7 +179,11 @@ export function normalizePluginObject(
   const paletteCommands = sanitizePaletteCommands(parsed.paletteCommands);
   const systemPromptSnippet = parsed.systemPromptSnippet?.trim() || undefined;
   const hasHeadlessCap = Boolean(
-    tools?.length || slashCommands?.length || paletteCommands?.length || systemPromptSnippet,
+    tools?.length ||
+      slashCommands?.length ||
+      paletteCommands?.length ||
+      systemPromptSnippet ||
+      parsed.themePreset,
   );
 
   // If templateHtml is supplied, widgetType MUST be valid; if widgetType is supplied, templateHtml MUST exist (unless headless)
@@ -244,6 +248,7 @@ export function normalizePluginObject(
     slashCommands,
     paletteCommands,
     tools,
+    themePreset: parsed.themePreset,
   };
 }
 

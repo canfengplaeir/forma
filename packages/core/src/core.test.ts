@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDeepSeekChatPayload,
   buildStaticSystemPrompt,
+  buildStudyHeatmap,
+  BUILTIN_STUDIO_THEMES,
+  computeWeakTopics,
   createEmptyWorkspace,
   createFlashcardRecord,
+  exportFlashcardsToAnkiTsv,
   extractJsonByPath,
   interpolatePluginTemplate,
   isUrlAllowedForPlugin,
   mergeWorkspaces,
+  parseAnkiTsv,
   parseFormaPluginJson,
   parseFormaPluginRegistryJson,
   parseIntelligentContent,
@@ -15,6 +20,7 @@ import {
   PLUGIN_MARKETPLACE_TEMPLATES,
   repairPartialJson,
   resolvePluginEffectiveSettings,
+  resolveStudioTheme,
   retrieveKnowledgePassages,
   scheduleFlashcard,
 } from './index.js';
@@ -492,5 +498,72 @@ describe('Forma plugin package (.forma-plugin.json) & official marketplace templ
     };
     const merged = mergeWorkspaces(a, b);
     expect(merged.merged.mcpServers?.['mcp-1']?.tools?.[0].name).toBe('ping');
+  });
+});
+
+describe('Studio Themes & Study Analytics (v0.4.0)', () => {
+  it('resolves built-in and plugin-contributed themes cleanly', () => {
+    expect(BUILTIN_STUDIO_THEMES).toHaveLength(5);
+    expect(resolveStudioTheme('matcha').id).toBe('matcha');
+    expect(resolveStudioTheme('unknown-id').id).toBe('alabaster');
+    const custom = resolveStudioTheme('plugin:custom-rose', [
+      {
+        ...BUILTIN_STUDIO_THEMES[0],
+        id: 'plugin:custom-rose',
+        name: 'Custom Rose',
+      },
+    ]);
+    expect(custom.name).toBe('Custom Rose');
+  });
+
+  it('computes 84-day heatmap streak, weak topics, and Anki TSV roundtrip', () => {
+    const now = new Date('2026-12-26T12:00:00Z');
+    const summary = buildStudyHeatmap(
+      {
+        '2026-12-25': { date: '2026-12-25', reviews: 5, quizSubmitted: 1, pomodoros: 0, updatedAt: now.toISOString() },
+        '2026-12-26': { date: '2026-12-26', reviews: 3, quizSubmitted: 0, pomodoros: 1, updatedAt: now.toISOString() },
+      },
+      [],
+      84,
+      now,
+    );
+    expect(summary.cells).toHaveLength(84);
+    expect(summary.currentStreak).toBe(2);
+    expect(summary.activeDays).toBe(2);
+
+    const weak = computeWeakTopics([
+      {
+        id: 'e1',
+        topic: '操作系统',
+        question: '什么是页表？',
+        userAnswer: 'A',
+        correctAnswer: 'B',
+        mastered: false,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      },
+      {
+        id: 'e2',
+        topic: '操作系统',
+        question: 'LRU 原理？',
+        userAnswer: 'A',
+        correctAnswer: 'C',
+        mastered: false,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      },
+    ]);
+    expect(weak[0].topic).toBe('操作系统');
+    expect(weak[0].unmasteredCount).toBe(2);
+
+    const imported = parseAnkiTsv('#comment\nFront\tBack\nTCP\t传输控制协议\t四层\t计算机网络\nUDP\t用户数据报协议', '默认');
+    expect(imported).toHaveLength(2);
+    expect(imported[0].deck).toBe('计算机网络');
+    expect(imported[1].deck).toBe('默认');
+
+    const exported = exportFlashcardsToAnkiTsv([
+      createFlashcardRecord({ id: 'c1', deck: '计网', front: 'SYN', back: '同步位', now }),
+    ]);
+    expect(exported).toContain('SYN\t同步位\t\t计网');
   });
 });

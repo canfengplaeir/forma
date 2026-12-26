@@ -273,6 +273,37 @@ export interface PluginDeclarativeTool {
   parametersSchema?: Record<string, unknown>;
 }
 
+export interface StudyActivityDay {
+  /** YYYY-MM-DD */
+  date: string;
+  reviews: number;
+  quizSubmitted: number;
+  pomodoros: number;
+  updatedAt: string;
+}
+
+export interface PluginThemeSpec {
+  name: string;
+  tagline?: string;
+  swatches: [string, string, string];
+  light: {
+    bg: string;
+    sidebar: string;
+    surface: string;
+    accent: string;
+    glowA: string;
+    glowB: string;
+  };
+  dark: {
+    bg: string;
+    sidebar: string;
+    surface: string;
+    accent: string;
+    glowA: string;
+    glowB: string;
+  };
+}
+
 export interface PluginSettingsRecord {
   pluginId: string;
   values: Record<string, string | number | boolean>;
@@ -337,6 +368,8 @@ export interface UserComponentPlugin {
   paletteCommands?: PluginPaletteCommand[];
   /** Optional declarative tools exposed to Agent Tool Calling */
   tools?: PluginDeclarativeTool[];
+  /** Optional Studio Theme preset contributed by a Theme Plugin */
+  themePreset?: PluginThemeSpec;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;
@@ -355,6 +388,7 @@ export interface WorkspaceSnapshot {
   userPlugins?: Record<string, UserComponentPlugin>;
   pluginSettings?: Record<string, PluginSettingsRecord>;
   mcpServers?: Record<string, McpServerConfig>;
+  studyActivity?: Record<string, StudyActivityDay>;
 }
 
 export type ReasoningEffort = 'none' | 'low' | 'high' | 'max';
@@ -419,6 +453,8 @@ export type PersonaId = 'general' | 'feynman' | 'coder' | 'planner' | 'exam';
 
 export interface AppSettings {
   theme: 'system' | 'light' | 'dark';
+  /** Studio color palette preset id (built-in or contributed by an enabled Theme Plugin) */
+  themePreset?: string;
   language: 'zh-CN' | 'en';
   connectionMode: ConnectionMode;
   activePersona: PersonaId;
@@ -450,5 +486,6 @@ export function createEmptyWorkspace(): WorkspaceSnapshot {
     userPlugins: {},
     pluginSettings: {},
     mcpServers: {},
+    studyActivity: {},
   };
 }

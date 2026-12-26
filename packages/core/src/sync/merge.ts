@@ -59,6 +59,7 @@ export function mergeWorkspaces(
   const userPlugins = mergeEntityMap(local.userPlugins ?? {}, remote.userPlugins ?? {});
   const pluginSettings = mergeEntityMap(local.pluginSettings ?? {}, remote.pluginSettings ?? {});
   const mcpServers = mergeEntityMap(local.mcpServers ?? {}, remote.mcpServers ?? {});
+  const studyActivity = mergeEntityMap(local.studyActivity ?? {}, remote.studyActivity ?? {});
 
   return {
     merged: {
@@ -74,6 +75,7 @@ export function mergeWorkspaces(
       userPlugins: userPlugins.merged,
       pluginSettings: pluginSettings.merged,
       mcpServers: mcpServers.merged,
+      studyActivity: studyActivity.merged,
     },
     pulledCount:
       conversations.pulled +
@@ -85,7 +87,8 @@ export function mergeWorkspaces(
       knowledgeDocs.pulled +
       userPlugins.pulled +
       pluginSettings.pulled +
-      mcpServers.pulled,
+      mcpServers.pulled +
+      studyActivity.pulled,
     pushedCount:
       conversations.pushed +
       widgetStates.pushed +
@@ -96,6 +99,7 @@ export function mergeWorkspaces(
       knowledgeDocs.pushed +
       userPlugins.pushed +
       pluginSettings.pushed +
-      mcpServers.pushed,
+      mcpServers.pushed +
+      studyActivity.pushed,
   };
 }

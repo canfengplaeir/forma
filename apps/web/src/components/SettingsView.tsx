@@ -21,11 +21,13 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  BUILTIN_STUDIO_THEMES,
   DEEPSEEK_DEFAULT_BASE_URL,
   DEEPSEEK_MODELS,
   type AppSettings,
   type McpServerConfig,
   type PluginRegistry,
+  type StudioThemePreset,
   type UserComponentPlugin,
   type WorkspaceSnapshot,
 } from '@forma/core';
@@ -1100,16 +1102,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div>
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">主题风格</h2>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">明暗模式</h2>
               <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                暖纸白（浅色）与黑曜石（深色）均与交互沙箱画布自动联动。
+                所有浅色与深色配色均与交互沙箱画布自动联动。
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {(
                   [
                     { id: 'system', label: '跟随系统' },
-                    { id: 'light', label: '暖纸浅色' },
-                    { id: 'dark', label: '黑曜石深色' },
+                    { id: 'light', label: '浅色模式' },
+                    { id: 'dark', label: '深色模式' },
                   ] as const
                 ).map((item) => (
                   <button
@@ -1127,6 +1129,69 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {item.label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div className="border-t border-black/[0.06] dark:border-white/[0.07] pt-5">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                Studio 视觉主题画廊（支持社区主题插件扩展）
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                点击即时切换整套画布、侧栏、氛围柔光与控件强调色。
+              </p>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {[
+                  ...BUILTIN_STUDIO_THEMES,
+                  ...userPlugins
+                    .filter((p) => !p.deletedAt && p.enabled && p.themePreset)
+                    .map(
+                      (p): StudioThemePreset => ({
+                        id: `plugin:${p.id}`,
+                        name: p.themePreset!.name,
+                        tagline: p.themePreset!.tagline || `插件主题 · ${p.name}`,
+                        swatches: p.themePreset!.swatches,
+                        light: p.themePreset!.light,
+                        dark: p.themePreset!.dark,
+                      }),
+                    ),
+                ].map((preset) => {
+                  const active = (settings.themePreset || 'alabaster') === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings((prev) => ({ ...prev, themePreset: preset.id }))
+                      }
+                      className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+                        active
+                          ? 'border-blue-600/60 dark:border-sky-400/60 bg-blue-500/[0.06] dark:bg-sky-400/[0.08] ring-1 ring-blue-500/20'
+                          : 'border-black/[0.07] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025] hover:border-black/[0.18] dark:hover:border-white/[0.18]'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          {preset.swatches.map((hex, i) => (
+                            <span
+                              key={i}
+                              style={{ backgroundColor: hex }}
+                              className="h-4 w-4 rounded-full border border-black/15 dark:border-white/20 shadow-2xs"
+                            />
+                          ))}
+                        </div>
+                        {active && (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
+                        )}
+                      </div>
+                      <div className="mt-2.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        {preset.name}
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] text-zinc-500 dark:text-zinc-400">
+                        {preset.tagline}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

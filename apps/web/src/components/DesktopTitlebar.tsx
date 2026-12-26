@@ -82,7 +82,7 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
     <header
       data-tauri-drag-region
       onMouseDown={handleDragMouseDown}
-      className="relative z-40 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-black/[0.06] dark:border-white/[0.07] bg-[#F1F1EC]/92 dark:bg-[#0D0E12]/94 backdrop-blur-xl pl-2.5 pr-0"
+      className="relative z-40 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-black/[0.06] dark:border-white/[0.07] bg-[var(--forma-sidebar)]/95 backdrop-blur-xl pl-2.5 pr-0"
     >
       {/* Left: Sidebar toggle + refined brand mark + active context breadcrumb */}
       <div className="flex min-w-0 flex-1 items-center gap-2 pr-3" data-tauri-drag-region>

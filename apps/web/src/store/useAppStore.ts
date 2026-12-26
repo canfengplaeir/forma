@@ -3,6 +3,7 @@ import {
   createEmptyWorkspace,
   createFlashcardRecord,
   isCardDue,
+  parseAnkiTsv,
   PluginRegistry,
   resolvePluginEffectiveSettings,
   retrieveKnowledgePassages,
@@ -333,6 +334,37 @@ export function useAppStore() {
     [persistWorkspace],
   );
 
+  const recordStudyActivity = useCallback(
+    (kind: 'review' | 'quiz' | 'pomodoro', amount = 1) => {
+      const now = new Date();
+      const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const nowIso = now.toISOString();
+      persistWorkspace((prev) => {
+        const cur = prev.studyActivity?.[iso] ?? {
+          date: iso,
+          reviews: 0,
+          quizSubmitted: 0,
+          pomodoros: 0,
+          updatedAt: nowIso,
+        };
+        return {
+          ...prev,
+          studyActivity: {
+            ...(prev.studyActivity ?? {}),
+            [iso]: {
+              ...cur,
+              reviews: cur.reviews + (kind === 'review' ? amount : 0),
+              quizSubmitted: cur.quizSubmitted + (kind === 'quiz' ? amount : 0),
+              pomodoros: cur.pomodoros + (kind === 'pomodoro' ? amount : 0),
+              updatedAt: nowIso,
+            },
+          },
+        };
+      });
+    },
+    [persistWorkspace],
+  );
+
   const rateWidgetFlashcard = useCallback(
     (card: RawFlashcardItem, deck: string, rating: FsrsRating, sourceWidgetId: string) => {
       const stableId = `fc:${sourceWidgetId}:${card.id}`;
@@ -353,9 +385,10 @@ export function useAppStore() {
           flashcards: { ...prev.flashcards, [stableId]: nextCard },
         };
       });
+      recordStudyActivity('review', 1);
       pushToast('已更新 FSRS 复习排期', 'success');
     },
-    [persistWorkspace, pushToast],
+    [persistWorkspace, pushToast, recordStudyActivity],
   );
 
   const reviewFlashcardById = useCallback(
@@ -368,8 +401,55 @@ export function useAppStore() {
           flashcards: { ...prev.flashcards, [cardId]: scheduleFlashcard(card, rating) },
         };
       });
+      recordStudyActivity('review', 1);
     },
-    [persistWorkspace],
+    [persistWorkspace, recordStudyActivity],
+  );
+
+  const deleteFlashcard = useCallback(
+    (cardId: string) => {
+      const now = new Date().toISOString();
+      persistWorkspace((prev) => {
+        const target = prev.flashcards[cardId];
+        if (!target) return prev;
+        return {
+          ...prev,
+          flashcards: {
+            ...prev.flashcards,
+            [cardId]: { ...target, deletedAt: now, updatedAt: now },
+          },
+        };
+      });
+      pushToast('已删除闪卡', 'info');
+    },
+    [persistWorkspace, pushToast],
+  );
+
+  const importAnkiFlashcards = useCallback(
+    (rawText: string, defaultDeck = 'Anki 导入卡组') => {
+      const parsed = parseAnkiTsv(rawText, defaultDeck);
+      if (parsed.length === 0) {
+        pushToast('未解析到有效闪卡（每行请用 Tab 或逗号分隔正反面）', 'error');
+        return 0;
+      }
+      persistWorkspace((prev) => {
+        const nextCards = { ...prev.flashcards };
+        for (const item of parsed) {
+          const id = uid('fc');
+          nextCards[id] = createFlashcardRecord({
+            id,
+            deck: item.deck,
+            front: item.front,
+            back: item.back,
+            hint: item.hint,
+          });
+        }
+        return { ...prev, flashcards: nextCards };
+      });
+      pushToast(`成功批量导入 ${parsed.length} 张 Anki / 表格闪卡！`, 'success');
+      return parsed.length;
+    },
+    [persistWorkspace, pushToast],
   );
 
   const addFlashcardsBatch = useCallback(
@@ -1213,6 +1293,9 @@ export function useAppStore() {
     toggleErrorMastered,
     rateWidgetFlashcard,
     reviewFlashcardById,
+    deleteFlashcard,
+    importAnkiFlashcards,
+    recordStudyActivity,
     addFlashcardsBatch,
     addMemory,
     deleteMemory,

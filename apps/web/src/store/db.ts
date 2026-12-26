@@ -15,6 +15,7 @@ const SETTINGS_KEY = 'settings_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
+  themePreset: 'alabaster',
   language: 'zh-CN',
   connectionMode: 'standalone',
   activePersona: 'general',

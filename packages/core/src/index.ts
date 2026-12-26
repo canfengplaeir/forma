@@ -1,4 +1,6 @@
 export * from './types.js';
+export * from './themes.js';
+export * from './study-analytics.js';
 export * from './fsrs.js';
 export * from './rag.js';
 export * from './personas.js';
