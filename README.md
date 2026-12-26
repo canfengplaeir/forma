@@ -1,6 +1,6 @@
 # Forma
 
-[English README](./README.en.md) · [插件开发指南 (Manifest v2 & MCP)](./docs/PLUGINS.md) · [Android 安装指南](./docs/ANDROID.md) · [贡献指南](./CONTRIBUTING.md)
+[English README](./README.en.md) · [插件开发指南 (Manifest v2 & MCP)](./docs/PLUGINS.md) · [Android 安装指南](./docs/ANDROID.md) · [更新日志](./CHANGELOG.md) · [贡献指南](./CONTRIBUTING.md)
 
 **Forma** 是一个开源、跨平台（**Windows + Android**）、本地优先（Local-First）的 **Intelligent UI 个人助手与交互式学习工作台**。
 

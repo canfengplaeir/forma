@@ -268,6 +268,9 @@ export const App: React.FC = () => {
     rootStyle.setProperty('--forma-accent', palette.accent);
     rootStyle.setProperty('--forma-glow-a', palette.glowA);
     rootStyle.setProperty('--forma-glow-b', palette.glowB);
+    // Sync Android / PWA status bar color dynamically with active Studio Theme
+    const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
+    themeMetas.forEach((m) => m.setAttribute('content', palette.bg));
   }, [isDark, store.settings.themePreset, pluginThemes]);
 
   const dueCardsCount = useMemo(

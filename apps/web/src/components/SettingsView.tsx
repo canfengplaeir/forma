@@ -1327,6 +1327,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <p className="mt-2 text-xs text-blue-600 dark:text-sky-400">{backupMsg}</p>
               )}
             </div>
+
+            <div className="border-t border-black/[0.06] dark:border-white/[0.07] pt-5">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                快捷键与跨端手势速查
+              </h2>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 text-xs">
+                {[
+                  ['Ctrl / Cmd + K', '全局搜索对话、知识库、主题、模板与命令'],
+                  ['Ctrl / Cmd + B', '折叠或展开侧边栏进入沉浸模式'],
+                  ['Alt + Space', 'Windows 桌面端全局一键唤起 / 隐藏'],
+                  ['/ 斜杠指令', '在对话框快速召唤 15 款内置组件或插件'],
+                  ['Ctrl + V / 拖放', '直接粘贴题目截图或拖入 PDF/代码文档'],
+                  ['Android 手势', '左缘右滑开侧栏 · 闪卡右滑记得/左滑忘了'],
+                ].map(([k, desc]) => (
+                  <div
+                    key={k}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8] dark:bg-white/[0.025] px-3 py-2"
+                  >
+                    <kbd className="shrink-0 rounded-md border border-black/[0.08] dark:border-white/[0.1] bg-white dark:bg-[#14161D] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-zinc-800 dark:text-zinc-200">
+                      {k}
+                    </kbd>
+                    <span className="text-right text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {desc}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </motion.section>
         )}
       </div>

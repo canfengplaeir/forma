@@ -4,7 +4,7 @@
 
 Inspired by ChatGPT's Intelligent UI, Forma goes beyond static walls of text: models stream interactive micro-apps, guided walkthroughs, flowcharts, code labs, flashcards, quizzes, and sandboxed HTML/Canvas simulations inline inside chat — persisting every state change into your Workspace, FSRS review queue, study heatmap, and Error Notebook.
 
-[中文文档](./README.md) · [Plugin & MCP Guide](./docs/PLUGINS.md) · [Android Guide](./docs/ANDROID.md) · [Contributing](./CONTRIBUTING.md)
+[中文文档](./README.md) · [Plugin & MCP Guide](./docs/PLUGINS.md) · [Android Guide](./docs/ANDROID.md) · [Changelog](./CHANGELOG.md) · [Contributing](./CONTRIBUTING.md)
 
 ## Highlights
 

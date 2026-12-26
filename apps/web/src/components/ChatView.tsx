@@ -649,10 +649,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {/* Left / Main Chat Column */}
       <div className="relative flex min-w-0 flex-1 flex-col h-full">
-        {/* Sticky Desktop Conversation Glass Bar */}
+        {/* Sticky Responsive Conversation Glass Bar (Desktop + Mobile) */}
         {conversation && messages.length > 0 && (
-          <div className="forma-no-print hidden md:flex items-center justify-between gap-3 border-b border-black/[0.05] dark:border-white/[0.06] bg-[#F7F6F2]/82 dark:bg-[#090A0E]/82 backdrop-blur-xl px-6 py-2.5 z-10">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="forma-no-print flex items-center justify-between gap-2.5 border-b border-black/[0.05] dark:border-white/[0.06] bg-[var(--forma-bg)]/84 backdrop-blur-xl px-3.5 py-2 md:px-6 md:py-2.5 z-10">
+            <div className="hidden md:flex items-center gap-2.5 min-w-0">
               <h2 className="truncate text-sm font-semibold tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
                 {conversation.title}
               </h2>
@@ -660,10 +660,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 {activePersona.name}
               </span>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex w-full md:w-auto items-center justify-between md:justify-end gap-1.5 shrink-0">
               {onToggleConversationTag && (
-                <div className="hidden xl:flex items-center gap-1 mr-1">
-                  <Tag className="h-3 w-3 text-zinc-400" />
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar mr-1">
+                  <Tag className="h-3 w-3 shrink-0 text-zinc-400" />
                   {['学习', '代码', '英语', '工作'].map((t) => {
                     const has = conversation.tags?.includes(t);
                     return (
@@ -671,7 +671,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         key={t}
                         type="button"
                         onClick={() => onToggleConversationTag(conversation.id, t)}
-                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
                           has
                             ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
                             : 'bg-black/[0.04] dark:bg-white/[0.05] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -683,23 +683,26 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   })}
                 </div>
               )}
-              <button
-                type="button"
-                onClick={exportConversationMd}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-white/70 dark:bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>导出 MD</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                title="打印或另存为 PDF 学习讲义"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-white/70 dark:bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                <span>打印 / PDF</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={exportConversationMd}
+                  title="导出对话为 Markdown"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-white/70 dark:bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">导出 MD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  title="打印或另存为 PDF 学习讲义"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-white/70 dark:bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">打印 / PDF</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
