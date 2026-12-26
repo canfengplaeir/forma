@@ -260,6 +260,34 @@ export function createFormaServer(options: ServerOptions) {
     }
   });
 
+  // --- Declarative Plugin HTTP Proxy (bypasses browser CORS for self-hosted Forma Server users) ---
+
+  app.post('/api/plugin/fetch', async (c) => {
+    try {
+      const body = (await c.req.json()) as {
+        targetUrl?: string;
+        method?: 'GET' | 'POST';
+        headers?: Record<string, string>;
+        body?: string;
+      };
+      const targetUrl = body.targetUrl?.trim() || '';
+      if (!/^https?:\/\//i.test(targetUrl)) {
+        return c.text('Invalid targetUrl', 400);
+      }
+      const method = body.method === 'POST' ? 'POST' : 'GET';
+      const upstream = await fetch(targetUrl, {
+        method,
+        headers: body.headers,
+        body: method === 'POST' ? body.body : undefined,
+        signal: AbortSignal.timeout(12_000),
+      });
+      const text = await upstream.text();
+      return c.text(text.slice(0, 120_000), upstream.status as 200);
+    } catch (err) {
+      return c.text(err instanceof Error ? err.message : 'Plugin fetch proxy failed', 502);
+    }
+  });
+
   // --- DeepSeek / OpenAI-Compatible Streaming Chat Proxy ---
 
   app.post('/api/chat', async (c) => {

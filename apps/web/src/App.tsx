@@ -80,6 +80,7 @@ export const App: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [convSearch, setConvSearch] = useState('');
+  const [selectedTag, setSelectedTag] = useState<string>('ALL');
   const [editingConvId, setEditingConvId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
@@ -429,6 +430,41 @@ export const App: React.FC = () => {
         <span className="px-1 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
           近期会话
         </span>
+        {(() => {
+          const allTags = Array.from(
+            new Set(store.conversations.flatMap((c) => c.tags ?? [])),
+          );
+          if (allTags.length === 0) return null;
+          return (
+            <div className="flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() => setSelectedTag('ALL')}
+                className={`rounded-full px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                  selectedTag === 'ALL'
+                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                    : 'bg-black/[0.045] dark:bg-white/[0.06] text-zinc-500'
+                }`}
+              >
+                全部
+              </button>
+              {allTags.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setSelectedTag(selectedTag === t ? 'ALL' : t)}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                    selectedTag === t
+                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                      : 'bg-black/[0.045] dark:bg-white/[0.06] text-zinc-500'
+                  }`}
+                >
+                  #{t}
+                </button>
+              ))}
+            </div>
+          );
+        })()}
         {store.conversations.length > 3 && (
           <div className="flex items-center gap-1.5 rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-white/60 dark:bg-white/[0.03] px-2.5 py-1">
             <Search className="h-3 w-3 text-zinc-400 shrink-0" />
@@ -450,8 +486,9 @@ export const App: React.FC = () => {
           groupConversationsByDate(
             store.conversations.filter(
               (c) =>
-                !convSearch.trim() ||
-                c.title.toLowerCase().includes(convSearch.trim().toLowerCase()),
+                (selectedTag === 'ALL' || Boolean(c.tags?.includes(selectedTag))) &&
+                (!convSearch.trim() ||
+                  c.title.toLowerCase().includes(convSearch.trim().toLowerCase())),
             ),
           ).map((group) => (
             <div key={group.label} className="space-y-0.5">
@@ -846,6 +883,8 @@ export const App: React.FC = () => {
                   onNotify={(msg) => store.pushToast(msg, 'success')}
                   onOpenSettings={() => store.setActiveTab('settings')}
                   onOpenStudy={() => store.setActiveTab('study')}
+                  onToggleStarMessage={store.toggleStarMessage}
+                  onToggleConversationTag={store.toggleConversationTag}
                 />
               )}
 
@@ -879,6 +918,11 @@ export const App: React.FC = () => {
                   onAddMemory={store.addMemory}
                   onDeleteMemory={store.deleteMemory}
                   onAskFollowUp={(prompt) => void store.sendMessage(prompt)}
+                  onSelectConversation={(id) => {
+                    store.setActiveConversationId(id);
+                    store.setActiveTab('chat');
+                  }}
+                  onToggleStarMessage={store.toggleStarMessage}
                 />
               )}
 

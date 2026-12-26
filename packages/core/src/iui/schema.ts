@@ -178,6 +178,40 @@ export const HabitWidgetDataSchema = z.object({
   habits: z.array(HabitItemSchema).default([]),
 });
 
+export const DiagramNodeSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  sublabel: z.string().optional(),
+  accent: z.enum(['blue', 'emerald', 'amber', 'rose', 'violet', 'slate']).optional(),
+});
+
+export const DiagramEdgeSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  label: z.string().optional(),
+});
+
+export const DiagramWidgetDataSchema = z.object({
+  title: z.string().default('架构 / 流程图'),
+  description: z.string().optional(),
+  direction: z.enum(['LR', 'TB']).optional().default('LR'),
+  nodes: z.array(DiagramNodeSchema).default([]),
+  edges: z.array(DiagramEdgeSchema).default([]),
+});
+
+export const CodeLabTestSchema = z.object({
+  name: z.string().min(1),
+  expression: z.string().min(1),
+});
+
+export const CodeLabWidgetDataSchema = z.object({
+  title: z.string().default('交互代码实验室'),
+  description: z.string().optional(),
+  language: z.enum(['javascript']).optional().default('javascript'),
+  code: z.string().default(''),
+  tests: z.array(CodeLabTestSchema).optional().default([]),
+});
+
 export const SandboxWidgetDataSchema = z.object({
   title: z.string().default('交互演示画布'),
   html: z.string(),
@@ -195,6 +229,8 @@ export type MindmapWidgetData = z.infer<typeof MindmapWidgetDataSchema>;
 export type PomodoroWidgetData = z.infer<typeof PomodoroWidgetDataSchema>;
 export type StepsWidgetData = z.infer<typeof StepsWidgetDataSchema>;
 export type HabitWidgetData = z.infer<typeof HabitWidgetDataSchema>;
+export type DiagramWidgetData = z.infer<typeof DiagramWidgetDataSchema>;
+export type CodeLabWidgetData = z.infer<typeof CodeLabWidgetDataSchema>;
 export type SandboxWidgetData = z.infer<typeof SandboxWidgetDataSchema>;
 
 export const BUILTIN_WIDGET_SCHEMAS = {
@@ -209,5 +245,7 @@ export const BUILTIN_WIDGET_SCHEMAS = {
   pomodoro: PomodoroWidgetDataSchema,
   steps: StepsWidgetDataSchema,
   habit: HabitWidgetDataSchema,
+  diagram: DiagramWidgetDataSchema,
+  'code-lab': CodeLabWidgetDataSchema,
   sandbox: SandboxWidgetDataSchema,
 } as const;

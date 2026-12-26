@@ -14,4 +14,6 @@ export * from './components/MindmapWidget.js';
 export * from './components/PomodoroWidget.js';
 export * from './components/StepsWidget.js';
 export * from './components/HabitWidget.js';
+export * from './components/DiagramWidget.js';
+export * from './components/CodeLabWidget.js';
 export * from './components/SandboxWidget.js';

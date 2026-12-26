@@ -1,6 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Brain, Check, CheckSquare, LayoutGrid, Plus, Sparkles, Trash2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Brain,
+  Check,
+  CheckSquare,
+  LayoutGrid,
+  Plus,
+  Sparkles,
+  Star,
+  Trash2,
+} from 'lucide-react';
 import {
   parseIntelligentContent,
   type ChecklistWidgetData,
@@ -40,6 +50,8 @@ interface WorkspaceViewProps {
   onAddMemory: (content: string, category: UserMemory['category']) => void;
   onDeleteMemory: (id: string) => void;
   onAskFollowUp: (prompt: string) => void;
+  onSelectConversation?: (convId: string) => void;
+  onToggleStarMessage?: (convId: string, msgId: string) => void;
 }
 
 const MEMORY_CAT_LABEL: Record<UserMemory['category'], string> = {
@@ -75,6 +87,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onAddMemory,
   onDeleteMemory,
   onAskFollowUp,
+  onSelectConversation,
+  onToggleStarMessage,
 }) => {
   const [memInput, setMemInput] = useState('');
   const [memCat, setMemCat] = useState<UserMemory['category']>('learning');
@@ -87,6 +101,31 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const activeMemories = memories
     .filter((m) => !m.deletedAt)
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+
+  const starredInsights = useMemo(() => {
+    const list: Array<{
+      convId: string;
+      convTitle: string;
+      msgId: string;
+      excerpt: string;
+      updatedAt: string;
+    }> = [];
+    for (const conv of conversations) {
+      if (conv.deletedAt) continue;
+      for (const msg of conv.messages) {
+        if (msg.starred) {
+          list.push({
+            convId: conv.id,
+            convTitle: conv.title,
+            msgId: msg.id,
+            excerpt: msg.content.replace(/```[\s\S]*?```/g, '[交互组件]').trim().slice(0, 220),
+            updatedAt: msg.updatedAt,
+          });
+        }
+      }
+    }
+    return list.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  }, [conversations]);
 
   // Aggregate all checklist tasks across all active conversations in real time
   const aggregatedTasks = useMemo<AggregatedTask[]>(() => {
@@ -298,6 +337,66 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </div>
           )}
         </section>
+
+        {/* Starred Insights / Message Bookmarks */}
+        {starredInsights.length > 0 && (
+          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] p-5 shadow-xs">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
+                  <Star className="h-4 w-4 fill-current" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    星标精华收藏（{starredInsights.length}）
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    在对话中点「收藏」的高价值解答、公式与总结自动沉淀于此。
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {starredInsights.slice(0, 8).map((item) => (
+                <div
+                  key={`${item.convId}:${item.msgId}`}
+                  className="flex flex-col justify-between rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8] dark:bg-white/[0.025] p-3.5"
+                >
+                  <p className="line-clamp-3 text-xs leading-relaxed text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap">
+                    {item.excerpt || '（含交互组件回答）'}
+                  </p>
+                  <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-black/[0.05] dark:border-white/[0.06]">
+                    <span className="truncate text-[10.5px] font-medium text-zinc-400">
+                      来自：{item.convTitle}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {onSelectConversation && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectConversation(item.convId)}
+                          className="inline-flex items-center gap-0.5 rounded-lg bg-black/[0.05] dark:bg-white/[0.08] px-2 py-0.5 text-[10.5px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.1] cursor-pointer"
+                        >
+                          回原对话
+                          <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      )}
+                      {onToggleStarMessage && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleStarMessage(item.convId, item.msgId)}
+                          className="rounded-lg p-1 text-amber-500 hover:opacity-75 cursor-pointer"
+                          title="取消收藏"
+                        >
+                          <Star className="h-3.5 w-3.5 fill-current" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* User Long-term Memory */}
         <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 shadow-xs">

@@ -566,4 +566,20 @@ describe('Studio Themes & Study Analytics (v0.4.0)', () => {
     ]);
     expect(exported).toContain('SYN\t同步位\t\t计网');
   });
+
+  it('parses new iui:diagram and iui:code-lab built-in widgets (v0.5.0)', () => {
+    const content = [
+      '```iui:diagram',
+      '{"title":"TCP","direction":"LR","nodes":[{"id":"a","label":"Client"},{"id":"b","label":"Server"}],"edges":[{"from":"a","to":"b","label":"SYN"}]}',
+      '```',
+      '```iui:code-lab',
+      '{"title":"Sum","code":"console.log(1+2);","tests":[{"name":"add","expression":"1+2===3"}]}',
+      '```',
+    ].join('\n');
+
+    const segs = parseIntelligentContent(content, 'm-v5');
+    expect(segs).toHaveLength(2);
+    expect(segs[0].kind === 'widget' && segs[0].widgetType).toBe('diagram');
+    expect(segs[1].kind === 'widget' && segs[1].widgetType).toBe('code-lab');
+  });
 });

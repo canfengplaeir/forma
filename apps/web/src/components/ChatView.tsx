@@ -24,6 +24,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Star,
+  Tag,
   Upload,
   Wand2,
   Wrench,
@@ -92,9 +94,23 @@ interface ChatViewProps {
   onNotify?: (msg: string) => void;
   onOpenSettings?: () => void;
   onOpenStudy?: () => void;
+  onToggleStarMessage?: (convId: string, msgId: string) => void;
+  onToggleConversationTag?: (convId: string, tag: string) => void;
 }
 
 const SLASH_COMMANDS = [
+  {
+    cmd: '/diagram',
+    title: '架构与流程图',
+    desc: '生成可缩放、可点击追问、支持导出 SVG 的拓扑图',
+    prefix: '请用架构/流程图（iui:diagram）清晰画出以下系统或流程：',
+  },
+  {
+    cmd: '/codelab',
+    title: '在线代码实验室',
+    desc: '生成可编辑、在沙箱中实时运行并带断言测试的代码实验',
+    prefix: '请用交互代码实验室（iui:code-lab）演示并附带测试用例：',
+  },
   {
     cmd: '/sandbox',
     title: '交互动画沙箱',
@@ -263,6 +279,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onNotify,
   onOpenSettings,
   onOpenStudy,
+  onToggleStarMessage,
+  onToggleConversationTag,
 }) => {
   const [input, setInput] = useState('');
   const [dismissedSetupBanner, setDismissedSetupBanner] = useState(false);
@@ -595,7 +613,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 {activePersona.name}
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onToggleConversationTag && (
+                <div className="hidden xl:flex items-center gap-1 mr-1">
+                  <Tag className="h-3 w-3 text-zinc-400" />
+                  {['学习', '代码', '英语', '工作'].map((t) => {
+                    const has = conversation.tags?.includes(t);
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => onToggleConversationTag(conversation.id, t)}
+                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                          has
+                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                            : 'bg-black/[0.04] dark:bg-white/[0.05] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={exportConversationMd}
@@ -970,6 +1010,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               )}
                               <span>{copiedMsgId === msg.id ? '已复制' : '复制'}</span>
                             </button>
+                            {conversation && onToggleStarMessage && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleStarMessage(conversation.id, msg.id)}
+                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors cursor-pointer ${
+                                  msg.starred
+                                    ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
+                                    : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-zinc-700 dark:hover:text-zinc-200'
+                                }`}
+                              >
+                                <Star className={`h-3.5 w-3.5 ${msg.starred ? 'fill-current' : ''}`} />
+                                <span>{msg.starred ? '已收藏' : '收藏'}</span>
+                              </button>
+                            )}
                             {isLastAssistant && (
                               <button
                                 type="button"

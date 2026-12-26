@@ -230,6 +230,55 @@ export function useAppStore() {
     [persistWorkspace, pushToast],
   );
 
+  const toggleConversationTag = useCallback(
+    (convId: string, tag: string) => {
+      const clean = tag.trim();
+      if (!clean) return;
+      const now = new Date().toISOString();
+      persistWorkspace((prev) => {
+        const target = prev.conversations[convId];
+        if (!target) return prev;
+        const curTags = target.tags ?? [];
+        const nextTags = curTags.includes(clean)
+          ? curTags.filter((t) => t !== clean)
+          : [...curTags, clean];
+        return {
+          ...prev,
+          conversations: {
+            ...prev.conversations,
+            [convId]: { ...target, tags: nextTags, updatedAt: now },
+          },
+        };
+      });
+    },
+    [persistWorkspace],
+  );
+
+  const toggleStarMessage = useCallback(
+    (convId: string, messageId: string) => {
+      const now = new Date().toISOString();
+      let nowStarred = false;
+      persistWorkspace((prev) => {
+        const conv = prev.conversations[convId];
+        if (!conv) return prev;
+        const nextMessages = conv.messages.map((m) => {
+          if (m.id !== messageId) return m;
+          nowStarred = !m.starred;
+          return { ...m, starred: nowStarred, updatedAt: now };
+        });
+        return {
+          ...prev,
+          conversations: {
+            ...prev.conversations,
+            [convId]: { ...conv, messages: nextMessages, updatedAt: now },
+          },
+        };
+      });
+      pushToast(nowStarred ? '已收藏到「工作台 · 星标精华」' : '已取消收藏', 'info');
+    },
+    [persistWorkspace, pushToast],
+  );
+
   const updateWidgetState = useCallback(
     (widgetId: string, nextState: WidgetState) => {
       persistWorkspace((prev) => ({
@@ -1287,6 +1336,8 @@ export function useAppStore() {
     deleteConversation,
     renameConversation,
     togglePinConversation,
+    toggleConversationTag,
+    toggleStarMessage,
     updateWidgetState,
     togglePinWidget,
     recordQuizMistake,

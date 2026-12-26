@@ -1093,7 +1093,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
 
             <div className="border-t border-black/[0.06] dark:border-white/[0.07] pt-3">
               <div className="mb-2 text-xs font-medium text-zinc-500">
-                全部内置组件（12）与已启用插件区块
+                全部内置组件（{Object.keys(BUILTIN_WIDGET_SCHEMAS).length}）与已启用插件区块
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {Object.keys(BUILTIN_WIDGET_SCHEMAS).map((name) => (

@@ -10,6 +10,8 @@ export type BuiltInWidgetType =
   | 'pomodoro'
   | 'steps'
   | 'habit'
+  | 'diagram'
+  | 'code-lab'
   | 'sandbox';
 
 export type WidgetType = BuiltInWidgetType | (string & {});
@@ -43,6 +45,8 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
+  /** Whether the user bookmarked / starred this message as a key insight */
+  starred?: boolean;
   /** Thinking / Chain-of-Thought returned by DeepSeek V4/V4.1 reasoning_content */
   reasoningContent?: string;
   /** Agent tool executions invoked during this assistant turn */
@@ -68,6 +72,8 @@ export interface Conversation {
   title: string;
   messages: ChatMessage[];
   pinned?: boolean;
+  /** User-assigned folder/topic tags (e.g. 学习 / 代码 / 英语 / 工作) */
+  tags?: string[];
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;

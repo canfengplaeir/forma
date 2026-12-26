@@ -4,7 +4,9 @@ import {
   type ChartWidgetData,
   type ChecklistWidgetData,
   type ChecklistWidgetState,
+  type CodeLabWidgetData,
   type CompareWidgetData,
+  type DiagramWidgetData,
   type FlashcardWidgetData,
   type FlashcardWidgetState,
   type HabitWidgetData,
@@ -40,6 +42,8 @@ import { MindmapWidget } from './components/MindmapWidget.js';
 import { PomodoroWidget } from './components/PomodoroWidget.js';
 import { StepsWidget } from './components/StepsWidget.js';
 import { HabitWidget } from './components/HabitWidget.js';
+import { DiagramWidget } from './components/DiagramWidget.js';
+import { CodeLabWidget } from './components/CodeLabWidget.js';
 import { SandboxWidget } from './components/SandboxWidget.js';
 import type { IntelligentRendererProps, WidgetActionCallbacks } from './types.js';
 
@@ -240,6 +244,29 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
           pinned={pinned}
           onPinToggle={handlePin}
           onStateChange={(st) => onStateChange?.(segment.id, st)}
+        />,
+      );
+
+    case 'diagram':
+      return wrap(
+        <DiagramWidget
+          data={(segment.data as Partial<DiagramWidgetData>) ?? {}}
+          streaming={streaming}
+          pinned={pinned}
+          onPinToggle={handlePin}
+          onAskFollowUp={onAskFollowUp}
+        />,
+      );
+
+    case 'code-lab':
+      return wrap(
+        <CodeLabWidget
+          widgetId={segment.id}
+          data={(segment.data as Partial<CodeLabWidgetData>) ?? {}}
+          streaming={streaming}
+          pinned={pinned}
+          onPinToggle={handlePin}
+          onAskFollowUp={onAskFollowUp}
         />,
       );
 

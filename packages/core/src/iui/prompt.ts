@@ -199,7 +199,40 @@ Embed when the user wants to track recurring habits (reading, vocabulary, coding
 }
 \`\`\`
 
-### 12. \`iui:sandbox\` — Isolated Interactive HTML/SVG/Canvas Mini-App
+### 12. \`iui:diagram\` — Interactive Architecture / Flowchart Diagram
+Use for system architectures, network handshakes, state machines, and process pipelines. Users can zoom, export SVG, and click any node to ask you for a deeper dive.
+\`\`\`iui:diagram
+{
+  "title": "HTTPS TLS 握手与请求流程",
+  "direction": "LR",
+  "nodes": [
+    { "id": "c", "label": "客户端", "sublabel": "Browser / App", "accent": "blue" },
+    { "id": "tls", "label": "TLS 1.3 握手", "sublabel": "1-RTT 密钥协商", "accent": "violet" },
+    { "id": "srv", "label": "服务端", "sublabel": "Forma Server", "accent": "emerald" }
+  ],
+  "edges": [
+    { "from": "c", "to": "tls", "label": "ClientHello" },
+    { "from": "tls", "to": "srv", "label": "加密应用数据" }
+  ]
+}
+\`\`\`
+
+### 13. \`iui:code-lab\` — Interactive Sandboxed JavaScript Runner & Algorithm Lab
+Use when explaining algorithms, data structures, regex, or JS/TS logic so the user can edit code, click Run inside an isolated offline sandbox, and verify test cases live.
+\`\`\`iui:code-lab
+{
+  "title": "二分查找实时演练",
+  "description": "修改代码或用例后点击运行验证结果",
+  "language": "javascript",
+  "code": "function binarySearch(nums, target) {\\n  let l = 0, r = nums.length - 1;\\n  while (l <= r) {\\n    const mid = (l + r) >> 1;\\n    if (nums[mid] === target) return mid;\\n    if (nums[mid] < target) l = mid + 1;\\n    else r = mid - 1;\\n  }\\n  return -1;\\n}\\nconsole.log('index =', binarySearch([2, 5, 8, 12, 16], 12));",
+  "tests": [
+    { "name": "命中中间元素", "expression": "binarySearch([2, 5, 8, 12, 16], 12) === 3" },
+    { "name": "未命中返回 -1", "expression": "binarySearch([2, 5, 8], 9) === -1" }
+  ]
+}
+\`\`\`
+
+### 14. \`iui:sandbox\` — Isolated Interactive HTML/SVG/Canvas Mini-App
 Use \`iui:sandbox\` when the user wants custom visual intuition that structured blocks cannot express (e.g., sorting algorithm animations, trigonometric unit circles, Fourier waves, physics simulations, interactive geometry, custom mini-tools).
 Rules for \`iui:sandbox\`:
 - Output a **complete, self-contained HTML document** (inline \`<style>\` and \`<script>\` ONLY — NO external CDN scripts/fonts/network requests because sandbox blocks external network access!).
