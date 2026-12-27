@@ -29,6 +29,35 @@ export const DEEPSEEK_MODELS: ModelDescriptor[] = [
 
 export const DEEPSEEK_DEFAULT_BASE_URL = 'https://api.deepseek.com';
 
+/**
+ * Returns true for local/LAN model endpoints (Ollama, LM Studio, vLLM, llama.cpp)
+ * that commonly run without requiring a Bearer API key.
+ */
+export function isLocalModelEndpoint(baseUrl?: string): boolean {
+  const raw = (baseUrl || '').trim();
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      host === 'host.docker.internal' ||
+      host.endsWith('.local')
+    ) {
+      return true;
+    }
+    if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    if (/^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    return false;
+  } catch {
+    return /localhost|127\.0\.0\.1|\[::1\]/i.test(raw);
+  }
+}
+
 export function modelSupportsVision(modelId: string, providerId: ProviderConfig['providerId']): boolean {
   if (providerId === 'deepseek') {
     const found = DEEPSEEK_MODELS.find((m) => m.id === modelId);
@@ -116,8 +145,9 @@ export function buildDeepSeekChatPayload(request: StreamChatRequest): Record<str
         content: msg.content,
       };
       // DeepSeek V4 API rule: when `tools` are passed in multi-turn requests,
-      // prior assistant `reasoning_content` MUST be passed back or HTTP 400 occurs.
-      if (hasTools && msg.reasoningContent) {
+      // prior assistant `reasoning_content` MUST be passed back on DeepSeek endpoints.
+      // Avoid sending `reasoning_content` to strict third-party OpenAI-compatible servers that reject unknown fields.
+      if (isDeepSeek && hasTools && msg.reasoningContent) {
         assistantMsg.reasoning_content = msg.reasoningContent;
       }
       apiMessages.push(assistantMsg);
@@ -197,6 +227,88 @@ export async function* streamOpenAICompatibleChat(
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
 
+  const parseSseLine = (rawLine: string): { done?: boolean; chunks: StreamChunk[] } => {
+    const line = rawLine.trim();
+    if (!line || !line.startsWith('data:')) return { chunks: [] };
+    const dataStr = line.slice(5).trim();
+    if (dataStr === '[DONE]') {
+      return { done: true, chunks: [{ type: 'done' }] };
+    }
+
+    try {
+      const json = JSON.parse(dataStr) as {
+        error?: string | { message?: string; code?: string | number };
+        choices?: Array<{
+          delta?: {
+            content?: string | null;
+            reasoning_content?: string | null;
+            tool_calls?: Array<{
+              index?: number;
+              id?: string;
+              function?: { name?: string; arguments?: string };
+            }>;
+          };
+        }>;
+        usage?: {
+          prompt_tokens?: number;
+          completion_tokens?: number;
+          prompt_cache_hit_tokens?: number;
+          prompt_cache_miss_tokens?: number;
+          prompt_tokens_details?: { cached_tokens?: number };
+        };
+      };
+
+      const chunks: StreamChunk[] = [];
+      if (json.error) {
+        const errMsg =
+          typeof json.error === 'string'
+            ? json.error
+            : json.error.message || JSON.stringify(json.error);
+        chunks.push({ type: 'error', error: errMsg });
+        return { chunks };
+      }
+
+      const delta = json.choices?.[0]?.delta;
+      if (delta?.reasoning_content) {
+        chunks.push({ type: 'reasoning', text: delta.reasoning_content });
+      }
+      if (delta?.content) {
+        chunks.push({ type: 'content', text: delta.content });
+      }
+      if (Array.isArray(delta?.tool_calls)) {
+        for (const tc of delta.tool_calls) {
+          chunks.push({
+            type: 'tool_call_delta',
+            toolCallDelta: {
+              index: tc.index ?? 0,
+              id: tc.id,
+              name: tc.function?.name,
+              argumentsChunk: tc.function?.arguments,
+            },
+          });
+        }
+      }
+      if (json.usage) {
+        const cacheHit =
+          json.usage.prompt_cache_hit_tokens ??
+          json.usage.prompt_tokens_details?.cached_tokens;
+        chunks.push({
+          type: 'usage',
+          usage: {
+            promptTokens: json.usage.prompt_tokens,
+            completionTokens: json.usage.completion_tokens,
+            cacheHitTokens: cacheHit,
+            cacheMissTokens: json.usage.prompt_cache_miss_tokens,
+          },
+        });
+      }
+      return { chunks };
+    } catch {
+      // Ignore malformed keepalive chunks
+      return { chunks: [] };
+    }
+  };
+
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -207,73 +319,23 @@ export async function* streamOpenAICompatibleChat(
       buffer = lines.pop() ?? '';
 
       for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line || !line.startsWith('data:')) continue;
-        const dataStr = line.slice(5).trim();
-        if (dataStr === '[DONE]') {
-          yield { type: 'done' };
-          return;
+        const parsed = parseSseLine(rawLine);
+        for (const chunk of parsed.chunks) {
+          yield chunk;
         }
+        if (parsed.done) return;
+      }
+    }
 
-        try {
-          const json = JSON.parse(dataStr) as {
-            choices?: Array<{
-              delta?: {
-                content?: string | null;
-                reasoning_content?: string | null;
-                tool_calls?: Array<{
-                  index?: number;
-                  id?: string;
-                  function?: { name?: string; arguments?: string };
-                }>;
-              };
-            }>;
-            usage?: {
-              prompt_tokens?: number;
-              completion_tokens?: number;
-              prompt_cache_hit_tokens?: number;
-              prompt_cache_miss_tokens?: number;
-              prompt_tokens_details?: { cached_tokens?: number };
-            };
-          };
-
-          const delta = json.choices?.[0]?.delta;
-          if (delta?.reasoning_content) {
-            yield { type: 'reasoning', text: delta.reasoning_content };
-          }
-          if (delta?.content) {
-            yield { type: 'content', text: delta.content };
-          }
-          if (Array.isArray(delta?.tool_calls)) {
-            for (const tc of delta.tool_calls) {
-              yield {
-                type: 'tool_call_delta',
-                toolCallDelta: {
-                  index: tc.index ?? 0,
-                  id: tc.id,
-                  name: tc.function?.name,
-                  argumentsChunk: tc.function?.arguments,
-                },
-              };
-            }
-          }
-          if (json.usage) {
-            const cacheHit =
-              json.usage.prompt_cache_hit_tokens ??
-              json.usage.prompt_tokens_details?.cached_tokens;
-            yield {
-              type: 'usage',
-              usage: {
-                promptTokens: json.usage.prompt_tokens,
-                completionTokens: json.usage.completion_tokens,
-                cacheHitTokens: cacheHit,
-                cacheMissTokens: json.usage.prompt_cache_miss_tokens,
-              },
-            };
-          }
-        } catch {
-          // Ignore malformed keepalive chunks
+    // Flush any remaining decoded bytes and trailing line without final newline
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      for (const rawLine of buffer.split(/\r?\n/)) {
+        const parsed = parseSseLine(rawLine);
+        for (const chunk of parsed.chunks) {
+          yield chunk;
         }
+        if (parsed.done) return;
       }
     }
 

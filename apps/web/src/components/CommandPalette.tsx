@@ -20,6 +20,7 @@ import {
   Sparkles,
   Star,
   Sun,
+  X,
 } from 'lucide-react';
 import {
   DEFAULT_PROMPT_TEMPLATES,
@@ -431,6 +432,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      // Prevent confirming Chinese/Japanese IME candidates from immediately triggering a command
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') {
         onClose();
       } else if (e.key === 'ArrowDown') {
@@ -462,7 +465,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.14 }}
           onClick={onClose}
-          className="fixed inset-0 z-[85] flex items-start justify-center bg-black/48 backdrop-blur-sm pt-[12vh] px-4"
+          className="fixed inset-0 z-[85] flex items-start justify-center bg-black/48 backdrop-blur-sm pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-[12vh] px-2 sm:px-4"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: -8 }}
@@ -470,23 +473,31 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             exit={{ opacity: 0, scale: 0.96, y: -8 }}
             transition={{ type: 'spring', stiffness: 450, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl overflow-hidden rounded-2xl border border-black/[0.085] dark:border-white/[0.12] bg-white/95 dark:bg-[#15171F]/96 backdrop-blur-2xl shadow-[0_24px_64px_-16px_rgba(0,0,0,0.3)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_28px_72px_-16px_rgba(0,0,0,0.8)]"
+            className="flex w-full max-w-xl max-h-[82dvh] flex-col overflow-hidden rounded-2xl border border-black/[0.085] dark:border-white/[0.12] bg-white/97 dark:bg-[#15171F]/97 backdrop-blur-2xl shadow-[0_24px_64px_-16px_rgba(0,0,0,0.3)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_28px_72px_-16px_rgba(0,0,0,0.8)]"
           >
-            <div className="flex items-center gap-3 border-b border-black/[0.06] dark:border-white/[0.07] px-4 py-3.5">
-              <Search className="h-4 w-4 text-zinc-400" />
+            <div className="flex shrink-0 items-center gap-2.5 border-b border-black/[0.06] dark:border-white/[0.07] pl-4 pr-2 sm:pr-4 py-2 sm:py-3">
+              <Search className="h-4 w-4 shrink-0 text-zinc-400" />
               <input
                 ref={inputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="全局搜索：命令、对话全文、知识库、错题本、长期记忆..."
-                className="flex-1 bg-transparent text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                className="min-w-0 flex-1 bg-transparent py-1.5 text-[15px] sm:text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
               />
-              <kbd className="rounded-md border border-black/[0.08] dark:border-white/[0.1] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              <kbd className="hidden sm:inline-block rounded-md border border-black/[0.08] dark:border-white/[0.1] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                 ESC
               </kbd>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="关闭搜索"
+                className="flex sm:hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-500 hover:bg-black/[0.05] dark:text-zinc-400 dark:hover:bg-white/[0.08] cursor-pointer"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
             </div>
 
-            <div className="max-h-96 overflow-y-auto p-2">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:max-h-96">
               {filtered.length === 0 ? (
                 <p className="py-8 text-center text-xs text-zinc-400">
                   未找到匹配的命令、会话、知识库或记忆
@@ -503,7 +514,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         item.run();
                         onClose();
                       }}
-                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs transition-colors cursor-pointer ${
+                      className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] sm:text-xs transition-colors cursor-pointer ${
                         active
                           ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
                           : 'text-zinc-700 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
@@ -514,7 +525,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         <div className="flex items-center gap-1.5">
                           <span className="truncate font-medium">{item.label}</span>
                           <span
-                            className={`shrink-0 rounded px-1.5 py-0.2 text-[9.5px] font-medium ${
+                            className={`shrink-0 rounded px-1.5 py-0.2 text-[10px] font-medium ${
                               active
                                 ? 'bg-white/20 text-white dark:bg-black/15 dark:text-zinc-900'
                                 : 'bg-black/[0.05] text-zinc-500 dark:bg-white/[0.08] dark:text-zinc-400'
@@ -525,7 +536,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         </div>
                         {item.hint && (
                           <div
-                            className={`mt-0.5 truncate text-[10.5px] ${
+                            className={`mt-0.5 truncate text-[11px] sm:text-[10.5px] ${
                               active ? 'opacity-75' : 'text-zinc-400'
                             }`}
                           >
@@ -539,9 +550,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               )}
             </div>
 
-            <div className="flex items-center justify-between border-t border-black/[0.05] dark:border-white/[0.06] bg-[#FAFAF8]/80 dark:bg-white/[0.02] px-4 py-2 text-[10.5px] text-zinc-400">
-              <span>↑↓ 选择 · Enter 执行</span>
-              <span>{filtered.length} 项结果</span>
+            <div className="flex shrink-0 items-center justify-between border-t border-black/[0.05] dark:border-white/[0.06] bg-[#FAFAF8]/80 dark:bg-white/[0.02] px-4 py-2 text-[11px] text-zinc-400">
+              <span className="hidden sm:inline">↑↓ 选择 · Enter 执行</span>
+              <span className="ml-auto tabular-nums">{filtered.length} 项结果</span>
             </div>
           </motion.div>
         </motion.div>

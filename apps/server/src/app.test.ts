@@ -161,4 +161,130 @@ describe('Forma Server integration tests', () => {
     });
     expect(badPlugin.status).toBe(400);
   });
+
+  it('preserves all 12 workspace collections (pluginSettings, mcpServers, studyActivity, promptTemplates) across disk sync and concurrent pushes', async () => {
+    const workspaceDir = await makeTempDir('forma-sync-12-');
+    const app = createFormaServer({ workspaceDir });
+
+    const wsA = createEmptyWorkspace();
+    wsA.pluginSettings = {
+      'tpl-wiki': { pluginId: 'tpl-wiki', values: { lang: 'en' }, updatedAt: '2026-12-27T10:00:00Z' },
+    };
+    wsA.mcpServers = {
+      'mcp-1': {
+        id: 'mcp-1',
+        name: 'Docs MCP',
+        url: 'http://localhost:3100/mcp',
+        enabled: true,
+        useServerProxy: true,
+        createdAt: '2026-12-27T10:00:00Z',
+        updatedAt: '2026-12-27T10:00:00Z',
+      },
+    };
+    wsA.studyActivity = {
+      '2026-12-27': {
+        date: '2026-12-27',
+        reviews: 6,
+        quizSubmitted: 1,
+        pomodoros: 2,
+        updatedAt: '2026-12-27T10:00:00Z',
+      },
+    };
+
+    const wsB = createEmptyWorkspace();
+    wsB.promptTemplates = {
+      'pt-1': {
+        id: 'pt-1',
+        title: '代码审查',
+        category: '开发',
+        prompt: '审查以下变更',
+        createdAt: '2026-12-27T10:05:00Z',
+        updatedAt: '2026-12-27T10:05:00Z',
+      },
+    };
+    wsB.studyActivity = {
+      '2026-12-27': {
+        date: '2026-12-27',
+        reviews: 2,
+        quizSubmitted: 3,
+        pomodoros: 0,
+        updatedAt: '2026-12-27T10:05:00Z',
+      },
+    };
+
+    const [resA, resB] = await Promise.all([
+      app.request('/api/sync/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(wsA),
+      }),
+      app.request('/api/sync/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(wsB),
+      }),
+    ]);
+    expect(resA.status).toBe(200);
+    expect(resB.status).toBe(200);
+
+    const pullRes = await app.request('/api/sync/pull');
+    const pulled = (await pullRes.json()) as typeof wsA;
+    expect(pulled.pluginSettings?.['tpl-wiki']?.values.lang).toBe('en');
+    expect(pulled.mcpServers?.['mcp-1']?.name).toBe('Docs MCP');
+    expect(pulled.promptTemplates?.['pt-1']?.title).toBe('代码审查');
+    expect(pulled.studyActivity?.['2026-12-27']).toEqual({
+      date: '2026-12-27',
+      reviews: 6,
+      quizSubmitted: 3,
+      pomodoros: 2,
+      updatedAt: '2026-12-27T10:05:00Z',
+    });
+  });
+
+  it('allows local 127.0.0.1 Ollama endpoints on /api/chat without requiring an API key', async () => {
+    const workspaceDir = await makeTempDir('forma-local-chat-');
+    const app = createFormaServer({ workspaceDir });
+    const originalFetch = globalThis.fetch;
+    let capturedAuth: string | null = 'UNSET';
+    try {
+      globalThis.fetch = (async (_input, init) => {
+        const headers = new Headers(init?.headers);
+        capturedAuth = headers.get('Authorization');
+        return new Response('data: [DONE]\n\n', {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }) as typeof fetch;
+
+      const res = await app.request('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          config: {
+            providerId: 'openai-compatible',
+            apiKey: '',
+            baseUrl: 'http://127.0.0.1:11434/v1',
+            model: 'qwen3:14b',
+            thinkingEnabled: false,
+            reasoningEffort: 'none',
+            temperature: 0.7,
+          },
+          systemPrompt: 'SYS',
+          messages: [
+            {
+              id: 'u1',
+              role: 'user',
+              content: 'hello local',
+              createdAt: '2026-12-27T00:00:00Z',
+              updatedAt: '2026-12-27T00:00:00Z',
+            },
+          ],
+        }),
+      });
+      expect(res.status).toBe(200);
+      expect(capturedAuth).toBeNull();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

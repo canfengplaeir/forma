@@ -251,6 +251,12 @@ const STUDIO_STARTERS: Record<'ui' | 'tool' | 'hybrid' | 'theme', NormalizedPlug
   },
 };
 
+function getDefaultSampleArgs(toolName: string): string {
+  if (toolName === 'lookup_english_dict') return '{"word": "serendipity"}';
+  if (toolName === 'search_wikipedia') return '{"query": "Transformer"}';
+  return '{"query": "forma"}';
+}
+
 export const PluginCenter: React.FC<PluginCenterProps> = ({
   settings,
   pluginRegistry,
@@ -324,11 +330,12 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
     [mcpServers],
   );
 
-  const handleConnectMcpServer = async (server: McpServerConfig) => {
+  const handleConnectMcpServer = async (server: McpServerConfig, explicitToken?: string) => {
     setMcpBusyId(server.id);
     setPluginMsg(null);
     try {
-      const token = settings.mcpSecrets?.[server.id];
+      const token =
+        explicitToken !== undefined ? explicitToken : settings.mcpSecrets?.[server.id];
       const discovered = await discoverMcpTools(server.url, {
         authToken: token,
         proxyServerUrl: server.useServerProxy ? settings.serverSync.serverUrl : undefined,
@@ -467,7 +474,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
     if (!tool) return;
     const key = `${plugin.id}:${tool.name}`;
     let parsedArgs: Record<string, unknown> = {};
-    const rawArgs = toolTestArgs[key]?.trim();
+    const rawArgs = (toolTestArgs[key] ?? getDefaultSampleArgs(tool.name)).trim();
     if (rawArgs) {
       try {
         parsedArgs = JSON.parse(rawArgs) as Record<string, unknown>;
@@ -480,30 +487,41 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
       }
     }
     setToolTestResult((prev) => ({ ...prev, [key]: { busy: true } }));
-    const effectiveSettings = resolvePluginEffectiveSettings(
-      plugin,
-      pluginSettings[plugin.id]?.values,
-      settings.pluginSecrets?.[plugin.id],
-      true,
-    );
-    const res = await runDeclarativePluginTool(plugin, tool, parsedArgs, effectiveSettings, {
-      serverUrl: settings.serverSync.serverUrl,
-      authToken: settings.serverSync.authToken,
-    });
-    setToolTestResult((prev) => ({
-      ...prev,
-      [key]: { busy: false, summary: res.summaryForUi, output: res.payloadForModel },
-    }));
+    try {
+      const effectiveSettings = resolvePluginEffectiveSettings(
+        plugin,
+        pluginSettings[plugin.id]?.values,
+        settings.pluginSecrets?.[plugin.id],
+        true,
+      );
+      const res = await runDeclarativePluginTool(plugin, tool, parsedArgs, effectiveSettings, {
+        serverUrl: settings.serverSync.serverUrl,
+        authToken: settings.serverSync.authToken,
+      });
+      setToolTestResult((prev) => ({
+        ...prev,
+        [key]: { busy: false, summary: res.summaryForUi, output: res.payloadForModel },
+      }));
+    } catch (err) {
+      setToolTestResult((prev) => ({
+        ...prev,
+        [key]: {
+          busy: false,
+          summary: '调用异常',
+          output: err instanceof Error ? err.message : String(err),
+        },
+      }));
+    }
   };
 
   const inputCls =
-    'w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.03] px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 focus:border-blue-500/60 dark:focus:border-sky-400/60 focus:outline-none transition-colors';
+    'min-h-11 w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.03] px-3.5 py-2 text-sm sm:text-xs text-zinc-900 dark:text-zinc-100 focus:border-blue-500/60 dark:focus:border-sky-400/60 focus:outline-none transition-colors';
 
   return (
     <div className="space-y-4">
-      {/* Header + Sub-tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4">
-        <div className="flex items-center gap-2.5">
+      {/* Header + Single-Row Scrollable Sub-tabs */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:rounded-2xl md:border md:border-black/[0.07] md:dark:border-white/[0.08] md:bg-[var(--forma-surface)] md:p-4">
+        <div className="hidden md:flex items-center gap-2.5">
           <Puzzle className="h-4.5 w-4.5 text-zinc-500 shrink-0" />
           <div>
             <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
@@ -515,12 +533,12 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
           </div>
         </div>
 
-        <div className="inline-flex flex-wrap rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[#F1F1EC] dark:bg-white/[0.04] p-1">
+        <div className="flex w-full md:w-auto overflow-x-auto no-scrollbar rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[#F1F1EC] dark:bg-white/[0.04] p-1">
           {(
             [
               { id: 'marketplace', label: `官方市场 (${PLUGIN_MARKETPLACE_TEMPLATES.length})` },
               { id: 'installed', label: `已安装 (${installedActive.length})` },
-              { id: 'mcp', label: `MCP 扩展 (${activeMcpServers.length})` },
+              { id: 'mcp', label: `MCP (${activeMcpServers.length})` },
               { id: 'studio', label: '导入 / 工坊' },
             ] as const
           ).map((tab) => {
@@ -530,7 +548,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                className={`min-h-10 flex-1 md:flex-initial whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-all cursor-pointer ${
                   active
                     ? 'bg-white dark:bg-[#232630] text-zinc-900 dark:text-zinc-100 shadow-xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -571,9 +589,9 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
 
       {/* SUBTAB 1: OFFICIAL MARKETPLACE */}
       {subTab === 'marketplace' && (
-        <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+        <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="flex w-full sm:w-auto overflow-x-auto no-scrollbar items-center gap-1.5 pb-0.5">
               {(
                 [
                   { id: 'all', label: '全部' },
@@ -586,7 +604,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                   key={cat.id}
                   type="button"
                   onClick={() => setCategory(cat.id)}
-                  className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`min-h-9 shrink-0 whitespace-nowrap rounded-full px-3.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                     category === cat.id
                       ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
                       : 'bg-black/[0.045] text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300 hover:bg-black/[0.08]'
@@ -597,14 +615,14 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.03] px-3 py-1.5 min-w-[200px]">
-              <Search className="h-3.5 w-3.5 text-zinc-400" />
+            <div className="flex min-h-11 w-full sm:w-64 items-center gap-2 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.03] px-3.5 py-1.5">
+              <Search className="h-4 w-4 shrink-0 text-zinc-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="搜索插件、/指令或标签..."
-                className="w-full bg-transparent text-xs text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                className="w-full bg-transparent text-sm sm:text-xs text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
               />
             </div>
           </div>
@@ -689,7 +707,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                     )}
                   </div>
 
-                  <div className="mt-3.5 flex flex-wrap items-center gap-1.5 pt-2 border-t border-black/[0.05] dark:border-white/[0.06]">
+                  <div className="mt-3.5 flex flex-wrap items-center gap-2 pt-2.5 border-t border-black/[0.05] dark:border-white/[0.06]">
                     {hasUi && (
                       <button
                         type="button"
@@ -699,9 +717,9 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                             sampleData: tpl.sampleData ?? { title: tpl.name },
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] dark:border-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                       >
-                        <Eye className="h-3 w-3" />
+                        <Eye className="h-3.5 w-3.5" />
                         预览
                       </button>
                     )}
@@ -711,7 +729,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                         <button
                           type="button"
                           onClick={() => onToggleUserPlugin(installed.id)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                          className={`min-h-10 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
                             installed.enabled
                               ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                               : 'bg-black/[0.06] text-zinc-500 dark:bg-white/[0.08]'
@@ -726,19 +744,20 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                               setExpandedPluginId(installed.id);
                               setSubTab('installed');
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] dark:border-white/[0.1] px-2.5 py-1 text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] cursor-pointer"
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] px-3 py-1.5 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] cursor-pointer"
                           >
-                            <Settings2 className="h-3 w-3" />
+                            <Settings2 className="h-3.5 w-3.5" />
                             配置 / 调试
                           </button>
                         ) : null}
                         <button
                           type="button"
                           onClick={() => onDeleteUserPlugin(installed.id)}
-                          className="ml-auto rounded-lg p-1 text-zinc-400 hover:text-rose-500 cursor-pointer"
+                          className="ml-auto flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
                           title="卸载"
+                          aria-label="卸载插件"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </>
                     ) : (
@@ -751,9 +770,9 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                             text: `已安装并启用「${tpl.name}」${tpl.slashCommands?.[0] ? `，对话输入 ${tpl.slashCommands[0].cmd} 即可使用` : ''}`,
                           });
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1 text-[11px] font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
                       >
-                        <Plus className="h-3 w-3" />
+                        <Plus className="h-3.5 w-3.5" />
                         一键安装启用
                       </button>
                     )}
@@ -845,17 +864,17 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => setExpandedPluginId(isExpanded ? null : plugin.id)}
-                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                            className={`inline-flex min-h-10 items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer ${
                               isExpanded
                                 ? 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-sky-300'
                                 : 'border-black/[0.08] dark:border-white/[0.1] text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04]'
                             }`}
                           >
-                            <Settings2 className="h-3 w-3" />
+                            <Settings2 className="h-3.5 w-3.5" />
                             {isExpanded ? '收起详情' : '配置与调试'}
                           </button>
                           {hasUi && (
@@ -867,32 +886,35 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                                   sampleData: plugin.sampleData ?? { title: plugin.name },
                                 })
                               }
-                              className="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+                              className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-black/[0.04] hover:text-zinc-800 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100 cursor-pointer"
                               title="实时预览"
+                              aria-label="实时预览"
                             >
-                              <Eye className="h-3.5 w-3.5" />
+                              <Eye className="h-4 w-4" />
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => openInStudio(plugin)}
-                            className="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+                            className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-black/[0.04] hover:text-zinc-800 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100 cursor-pointer"
                             title="在开发工坊编辑 Manifest JSON"
+                            aria-label="编辑 Manifest JSON"
                           >
-                            <Pencil className="h-3.5 w-3.5" />
+                            <Pencil className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => exportPluginPackage(plugin)}
-                            className="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+                            className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-black/[0.04] hover:text-zinc-800 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100 cursor-pointer"
                             title="导出 .forma-plugin.json"
+                            aria-label="导出插件"
                           >
-                            <Share2 className="h-3.5 w-3.5" />
+                            <Share2 className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => onToggleUserPlugin(plugin.id)}
-                            className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                            className={`min-h-10 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
                               plugin.enabled
                                 ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                                 : 'bg-black/[0.06] dark:bg-white/[0.08] text-zinc-500'
@@ -903,10 +925,11 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteUserPlugin(plugin.id)}
-                            className="p-1.5 text-zinc-400 hover:text-rose-500 cursor-pointer"
+                            className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
                             title="卸载"
+                            aria-label="卸载插件"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
@@ -1061,12 +1084,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                                   {plugin.tools.map((tool, tIdx) => {
                                     const tKey = `${plugin.id}:${tool.name}`;
                                     const testState = toolTestResult[tKey];
-                                    const defaultSampleArgs =
-                                      tool.name === 'lookup_english_dict'
-                                        ? '{"word": "serendipity"}'
-                                        : tool.name === 'search_wikipedia'
-                                          ? '{"query": "Transformer"}'
-                                          : '{"query": "forma"}';
+                                    const defaultSampleArgs = getDefaultSampleArgs(tool.name);
                                     return (
                                       <div
                                         key={tool.name}
@@ -1233,8 +1251,9 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                 e.preventDefault();
                 if (!mcpName.trim() || !mcpUrl.trim()) return;
                 const id = `mcp-${Date.now().toString(36)}`;
-                if (mcpToken.trim()) {
-                  onUpdateMcpSecret(id, mcpToken.trim());
+                const trimmedToken = mcpToken.trim();
+                if (trimmedToken) {
+                  onUpdateMcpSecret(id, trimmedToken);
                 }
                 const nextServer: McpServerConfig = {
                   id,
@@ -1249,7 +1268,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                 setMcpName('');
                 setMcpUrl('');
                 setMcpToken('');
-                void handleConnectMcpServer(nextServer);
+                void handleConnectMcpServer(nextServer, trimmedToken || undefined);
               }}
               className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025] p-4 space-y-3"
             >
@@ -1279,19 +1298,19 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                   placeholder="可选 Bearer Token（仅存本机 IndexedDB）"
                   className={`${inputCls} font-mono`}
                 />
-                <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer px-1">
+                <label className="flex min-h-11 items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer px-1">
                   <input
                     type="checkbox"
                     checked={mcpUseProxy}
                     onChange={(e) => setMcpUseProxy(e.target.checked)}
-                    className="rounded accent-blue-600"
+                    className="h-4 w-4 rounded accent-blue-600"
                   />
                   通过自建 Forma Server 代理转发（避免浏览器跨域 CORS）
                 </label>
               </div>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+                className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 添加并自动发现工具
@@ -1315,7 +1334,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                           <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                             {srv.name}
                           </span>
-                          <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] text-indigo-700 dark:text-indigo-300">
+                          <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10.5px] font-medium tabular-nums text-indigo-700 dark:text-indigo-300">
                             {srv.tools?.length ?? 0} 个工具
                           </span>
                           {srv.useServerProxy && (
@@ -1328,22 +1347,22 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                           {srv.url}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           disabled={mcpBusyId === srv.id}
                           onClick={() => void handleConnectMcpServer(srv)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-black/[0.09] dark:border-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.04] cursor-pointer"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.04] cursor-pointer"
                         >
                           <RefreshCw
-                            className={`h-3 w-3 ${mcpBusyId === srv.id ? 'animate-spin' : ''}`}
+                            className={`h-3.5 w-3.5 ${mcpBusyId === srv.id ? 'animate-spin' : ''}`}
                           />
                           同步工具
                         </button>
                         <button
                           type="button"
                           onClick={() => onToggleMcpServer(srv.id)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                          className={`min-h-10 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
                             srv.enabled
                               ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                               : 'bg-black/[0.06] text-zinc-500 dark:bg-white/[0.08]'
@@ -1354,10 +1373,11 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                         <button
                           type="button"
                           onClick={() => onDeleteMcpServer(srv.id)}
-                          className="p-1.5 text-zinc-400 hover:text-rose-500 cursor-pointer"
+                          className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
                           title="删除"
+                          aria-label="删除 MCP 服务"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
@@ -1397,7 +1417,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                   支持单个 <code className="font-mono">.forma-plugin.json</code> 文件，也支持包含多个插件的社区索引 JSON（<code className="font-mono">{`{ "plugins": [...] }`}</code>）。
                 </p>
               </div>
-              <label className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer">
+              <label className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer">
                 <Upload className="h-3.5 w-3.5" />
                 从本地导入 .json
                 <input
@@ -1414,26 +1434,28 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-[#FAFAF8] dark:bg-white/[0.025] p-2">
-              <Globe className="h-4 w-4 shrink-0 text-zinc-400 ml-1.5" />
-              <input
-                type="url"
-                value={importUrl}
-                onChange={(e) => setImportUrl(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void handleInstallFromUrl();
-                  }
-                }}
-                placeholder="粘贴 GitHub Raw 直链或社区插件源 URL..."
-                className="min-w-[200px] flex-1 bg-transparent text-xs font-mono text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
-              />
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-[#FAFAF8] dark:bg-white/[0.025] p-2">
+              <div className="flex min-h-10 flex-1 items-center gap-2 px-1.5">
+                <Globe className="h-4 w-4 shrink-0 text-zinc-400" />
+                <input
+                  type="url"
+                  value={importUrl}
+                  onChange={(e) => setImportUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleInstallFromUrl();
+                    }
+                  }}
+                  placeholder="粘贴 GitHub Raw 直链或社区插件源 URL..."
+                  className="w-full bg-transparent text-xs font-mono text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                />
+              </div>
               <button
                 type="button"
                 disabled={importBusy || !importUrl.trim()}
                 onClick={() => void handleInstallFromUrl()}
-                className="rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1.5 text-[11px] font-semibold text-white dark:text-zinc-900 disabled:opacity-40 cursor-pointer"
+                className="min-h-10 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 disabled:opacity-40 cursor-pointer"
               >
                 {importBusy ? '拉取中...' : '拉取并解析'}
               </button>
@@ -1615,7 +1637,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                   exit={{ opacity: 0, scale: 0.96, y: 10 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 32 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-2xl max-h-[86vh] overflow-y-auto rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F7F6F2] dark:bg-[#0E1015] p-5 shadow-2xl"
+                  className="w-full max-w-2xl max-h-[86dvh] overflow-y-auto rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F7F6F2] dark:bg-[#0E1015] p-5 shadow-2xl safe-pb"
                 >
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -1624,7 +1646,8 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
                     <button
                       type="button"
                       onClick={() => setPreviewPlugin(null)}
-                      className="rounded-xl p-1.5 text-zinc-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                      aria-label="关闭预览"
+                      className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>

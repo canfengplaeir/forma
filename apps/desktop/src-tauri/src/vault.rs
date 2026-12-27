@@ -1,10 +1,12 @@
+use crate::storage::atomic_write_bytes;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 const IGNORED_DIRS: &[&str] = &[".git", ".obsidian", ".trash", "node_modules", "dist"];
+const MAX_SCAN_FILES: usize = 200;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,23 +26,55 @@ pub struct VaultSyncOutput {
     pub message: String,
 }
 
+fn sanitize_export_subfolder(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(PathBuf::from("Forma"));
+    }
+
+    let mut clean = PathBuf::new();
+    for comp in Path::new(trimmed).components() {
+        match comp {
+            Component::Normal(seg) => clean.push(seg),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "导出子目录不允许包含上级目录或绝对路径：{trimmed}"
+                ));
+            }
+        }
+    }
+
+    if clean.as_os_str().is_empty() {
+        Ok(PathBuf::from("Forma"))
+    } else {
+        Ok(clean)
+    }
+}
+
 fn scan_markdown_files(
     root: &Path,
     dir: &Path,
     exclude_sub: &str,
     out: &mut Vec<(String, PathBuf)>,
-    max_files: usize,
+    limit_plus_one: usize,
 ) {
-    if out.len() >= max_files {
+    if out.len() >= limit_plus_one {
         return;
     }
-    let Ok(entries) = fs::read_dir(dir) else {
+    let Ok(read_dir) = fs::read_dir(dir) else {
         return;
     };
-    let normalized_exclude = exclude_sub.trim_matches(['/', '\\']).to_lowercase();
+    let mut entries: Vec<_> = read_dir.flatten().collect();
+    entries.sort_by_key(|e| e.file_name().to_string_lossy().to_lowercase());
 
-    for entry in entries.flatten() {
-        if out.len() >= max_files {
+    let normalized_exclude = exclude_sub
+        .replace('\\', "/")
+        .trim_matches('/')
+        .to_lowercase();
+
+    for entry in entries {
+        if out.len() >= limit_plus_one {
             break;
         }
         let path = entry.path();
@@ -57,7 +91,7 @@ fn scan_markdown_files(
             if !normalized_exclude.is_empty() && rel_posix.to_lowercase() == normalized_exclude {
                 continue;
             }
-            scan_markdown_files(root, &path, exclude_sub, out, max_files);
+            scan_markdown_files(root, &path, exclude_sub, out, limit_plus_one);
         } else if path.is_file() {
             let lower = name.to_lowercase();
             if lower.ends_with(".md") || lower.ends_with(".markdown") {
@@ -74,12 +108,23 @@ fn mtime_iso_approx(path: &Path) -> String {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    // Format epoch seconds as ISO-sortable UTC timestamp fallback
     format!("{secs}")
 }
 
 #[tauri::command]
-pub fn inspect_native_vault(vault_path: String) -> VaultInspectResult {
+pub async fn inspect_native_vault(vault_path: String) -> VaultInspectResult {
+    match tauri::async_runtime::spawn_blocking(move || inspect_native_vault_sync(&vault_path)).await
+    {
+        Ok(res) => res,
+        Err(e) => VaultInspectResult {
+            ok: false,
+            markdown_count: 0,
+            message: format!("扫描任务异常：{e}"),
+        },
+    }
+}
+
+fn inspect_native_vault_sync(vault_path: &str) -> VaultInspectResult {
     let trimmed = vault_path.trim();
     if trimmed.is_empty() {
         return VaultInspectResult {
@@ -97,34 +142,82 @@ pub fn inspect_native_vault(vault_path: String) -> VaultInspectResult {
         };
     }
     let mut files = Vec::new();
-    scan_markdown_files(root, root, "Forma", &mut files, 200);
+    scan_markdown_files(root, root, "Forma", &mut files, MAX_SCAN_FILES + 1);
+    let truncated = files.len() > MAX_SCAN_FILES;
+    if truncated {
+        files.truncate(MAX_SCAN_FILES);
+    }
+    let suffix = if truncated {
+        format!("（已达单次 {MAX_SCAN_FILES} 篇扫描上限，超出部分未计入）")
+    } else {
+        String::new()
+    };
     VaultInspectResult {
         ok: true,
         markdown_count: files.len(),
-        message: format!("原生直连扫描成功，共发现 {} 篇 Markdown 笔记", files.len()),
+        message: format!(
+            "原生直连扫描成功，共发现 {} 篇 Markdown 笔记{suffix}",
+            files.len()
+        ),
     }
 }
 
 #[tauri::command]
-pub fn sync_native_vault(
-    mut workspace: Value,
+pub async fn sync_native_vault(
+    workspace: Value,
     vault_path: String,
     export_subfolder: String,
     import_markdown_to_knowledge: bool,
     now_iso: String,
+) -> Result<VaultSyncOutput, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_native_vault_sync(
+            workspace,
+            &vault_path,
+            &export_subfolder,
+            import_markdown_to_knowledge,
+            &now_iso,
+        )
+    })
+    .await
+    .map_err(|e| format!("Vault sync task failed: {e}"))?
+}
+
+fn sync_native_vault_sync(
+    mut workspace: Value,
+    vault_path: &str,
+    export_subfolder: &str,
+    import_markdown_to_knowledge: bool,
+    now_iso: &str,
 ) -> Result<VaultSyncOutput, String> {
     let root = Path::new(vault_path.trim());
     if !root.is_dir() {
         return Err(format!("笔记库路径无效：{}", vault_path.trim()));
     }
 
-    let sub = export_subfolder.trim().trim_matches(['/', '\\']);
-    let export_sub = if sub.is_empty() { "Forma" } else { sub };
+    let safe_rel_sub = sanitize_export_subfolder(export_subfolder)?;
+    let export_sub_posix = safe_rel_sub.to_string_lossy().replace('\\', "/");
+    let export_dir = root.join(&safe_rel_sub);
+    if !export_dir.starts_with(root) {
+        return Err("导出目录超出笔记库根目录范围".to_string());
+    }
+
     let mut imported_count = 0usize;
+    let mut truncated = false;
 
     if import_markdown_to_knowledge {
         let mut files = Vec::new();
-        scan_markdown_files(root, root, export_sub, &mut files, 200);
+        scan_markdown_files(
+            root,
+            root,
+            &export_sub_posix,
+            &mut files,
+            MAX_SCAN_FILES + 1,
+        );
+        if files.len() > MAX_SCAN_FILES {
+            truncated = true;
+            files.truncate(MAX_SCAN_FILES);
+        }
 
         let obj = workspace
             .as_object_mut()
@@ -153,14 +246,20 @@ pub fn sync_native_vault(
             let char_count = content.chars().count();
             let stamp = mtime_iso_approx(&full_path);
 
-            let unchanged = docs_map
-                .get(&doc_id)
+            let existing = docs_map.get(&doc_id);
+            let unchanged = existing
                 .and_then(|v| v.get("content"))
                 .and_then(|v| v.as_str())
                 .map(|prev| prev == content)
                 .unwrap_or(false);
 
             if !unchanged {
+                let created_at = existing
+                    .and_then(|v| v.get("createdAt"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| now_iso.to_string());
+
                 docs_map.insert(
                     doc_id.clone(),
                     json!({
@@ -170,7 +269,7 @@ pub fn sync_native_vault(
                         "content": content,
                         "charCount": char_count,
                         "tags": ["Obsidian", format!("fs:{stamp}")],
-                        "createdAt": now_iso,
+                        "createdAt": created_at,
                         "updatedAt": now_iso,
                     }),
                 );
@@ -179,8 +278,7 @@ pub fn sync_native_vault(
         }
     }
 
-    // Export study notes back to <vault>/<export_sub>/
-    let export_dir = root.join(export_sub);
+    // Export study notes back to <vault>/<safe_rel_sub>/ using atomic writes
     fs::create_dir_all(&export_dir)
         .map_err(|e| format!("Failed to create export folder: {e}"))?;
 
@@ -267,24 +365,99 @@ pub fn sync_native_vault(
         }
     }
 
-    fs::write(export_dir.join("错题本.md"), error_lines.join("\n"))
-        .map_err(|e| format!("Failed to write 错题本.md: {e}"))?;
-    fs::write(export_dir.join("闪卡汇总.md"), card_lines.join("\n"))
-        .map_err(|e| format!("Failed to write 闪卡汇总.md: {e}"))?;
-    fs::write(export_dir.join("个人记忆.md"), mem_lines.join("\n"))
-        .map_err(|e| format!("Failed to write 个人记忆.md: {e}"))?;
+    atomic_write_bytes(&export_dir.join("错题本.md"), error_lines.join("\n").as_bytes())?;
+    atomic_write_bytes(&export_dir.join("闪卡汇总.md"), card_lines.join("\n").as_bytes())?;
+    atomic_write_bytes(&export_dir.join("个人记忆.md"), mem_lines.join("\n").as_bytes())?;
 
     if let Some(obj) = workspace.as_object_mut() {
-        obj.insert("exportedAt".to_string(), Value::String(now_iso.clone()));
+        obj.insert("exportedAt".to_string(), Value::String(now_iso.to_string()));
     }
+
+    let truncation_note = if truncated {
+        format!("（笔记库超过 {MAX_SCAN_FILES} 篇，本次仅扫描前 {MAX_SCAN_FILES} 篇）")
+    } else {
+        String::new()
+    };
 
     Ok(VaultSyncOutput {
         merged: workspace,
         pulled_count: imported_count,
         pushed_count: 3,
-        synced_at: now_iso,
+        synced_at: now_iso.to_string(),
         message: format!(
-            "Tauri 原生直连 Obsidian 完成：导入/更新 {imported_count} 篇笔记，导出 3 份学习汇总到 {export_sub}/"
+            "Tauri 原生直连 Obsidian 完成：导入/更新 {imported_count} 篇笔记，导出 3 份学习汇总到 {export_sub_posix}/{truncation_note}"
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_export_subfolder_rejects_traversal_and_absolute_paths() {
+        assert_eq!(sanitize_export_subfolder("").unwrap(), PathBuf::from("Forma"));
+        assert_eq!(
+            sanitize_export_subfolder("Notes/Forma").unwrap(),
+            PathBuf::from("Notes").join("Forma")
+        );
+        assert!(sanitize_export_subfolder("../Desktop").is_err());
+        assert!(sanitize_export_subfolder("Forma/../../outside").is_err());
+        assert!(sanitize_export_subfolder("/etc/passwd").is_err());
+        #[cfg(windows)]
+        {
+            assert!(sanitize_export_subfolder(r"C:\Windows\Temp").is_err());
+            assert!(sanitize_export_subfolder(r"\\server\share").is_err());
+        }
+    }
+
+    #[test]
+    fn sync_native_vault_preserves_created_at_and_reports_truncation() {
+        let dir = std::env::temp_dir().join(format!("forma-vault-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("note.md"), "# Updated content").unwrap();
+        let initial_ws = json!({
+            "knowledgeDocs": {
+                "obsidian:note.md": {
+                    "id": "obsidian:note.md",
+                    "title": "note",
+                    "sourceType": "markdown",
+                    "content": "# Old content",
+                    "createdAt": "2026-01-01T00:00:00Z",
+                    "updatedAt": "2026-01-01T00:00:00Z"
+                }
+            },
+            "errorNotes": {},
+            "flashcards": {},
+            "memories": {}
+        });
+
+        let out = sync_native_vault_sync(
+            initial_ws,
+            dir.to_str().unwrap(),
+            "Forma",
+            true,
+            "2026-12-27T12:00:00Z",
+        )
+        .expect("vault sync");
+
+        assert_eq!(out.pulled_count, 1);
+        let doc = &out.merged["knowledgeDocs"]["obsidian:note.md"];
+        assert_eq!(doc["createdAt"], "2026-01-01T00:00:00Z");
+        assert_eq!(doc["updatedAt"], "2026-12-27T12:00:00Z");
+        assert!(dir.join("Forma").join("错题本.md").exists());
+
+        // Verify >200 files truncation warning
+        for i in 0..205 {
+            fs::write(dir.join(format!("extra_{i:03}.md")), format!("note {i}")).unwrap();
+        }
+        let inspect = inspect_native_vault_sync(dir.to_str().unwrap());
+        assert!(inspect.ok);
+        assert_eq!(inspect.markdown_count, MAX_SCAN_FILES);
+        assert!(inspect.message.contains("上限"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

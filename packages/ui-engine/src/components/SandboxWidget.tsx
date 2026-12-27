@@ -421,7 +421,7 @@ export const SandboxWidget: React.FC<Props> = ({
                   exit={{ opacity: 0, scale: 0.96, y: 12 }}
                   transition={{ type: 'spring', stiffness: 360, damping: 30 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#14161D] shadow-2xl"
+                  className="flex h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#14161D] shadow-2xl"
                 >
                   <div className="flex items-center justify-between border-b border-black/[0.07] dark:border-white/[0.08] px-5 py-3.5">
                     <div className="flex items-center gap-2.5">

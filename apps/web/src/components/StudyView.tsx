@@ -119,8 +119,18 @@ export const StudyView: React.FC<StudyViewProps> = ({
   const draggedRef = useRef(false);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const ankiInputRef = useRef<HTMLInputElement>(null);
+
+  // Stop speech synthesis on unmount
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   const speakCardText = (text: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -239,11 +249,13 @@ export const StudyView: React.FC<StudyViewProps> = ({
     }
   };
 
+  const unmasteredErrorCount = activeErrors.filter((e) => !e.mastered).length;
+
   return (
-    <div className="h-full overflow-y-auto px-4 py-6 sm:px-8">
-      <div className="mx-auto max-w-4xl space-y-6 pb-8">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
+    <div className="h-full overflow-y-auto px-4 py-4 md:py-6 sm:px-8 safe-pb">
+      <div className="mx-auto max-w-4xl space-y-5 md:space-y-6 pb-8">
+        <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 md:gap-4">
+          <div className="hidden md:block">
             <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
               学习库
             </h1>
@@ -252,14 +264,14 @@ export const StudyView: React.FC<StudyViewProps> = ({
             </p>
           </div>
 
-          <div className="inline-flex rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[#EFEFEA] dark:bg-white/[0.04] p-1">
+          <div className="flex w-full md:w-auto rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[#EFEFEA] dark:bg-white/[0.04] p-1">
             {(
               [
-                { id: 'review', label: '闪卡与错题本', icon: <GraduationCap className="h-3.5 w-3.5" /> },
+                { id: 'review', label: '闪卡与错题本', icon: <GraduationCap className="h-3.5 w-3.5 shrink-0" /> },
                 {
                   id: 'knowledge',
                   label: `本地知识库 (${activeDocs.length})`,
-                  icon: <BookMarked className="h-3.5 w-3.5" />,
+                  icon: <BookMarked className="h-3.5 w-3.5 shrink-0" />,
                 },
               ] as const
             ).map((t) => {
@@ -269,7 +281,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                   key={t.id}
                   type="button"
                   onClick={() => setSubTab(t.id)}
-                  className={`relative inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`relative flex-1 md:flex-initial inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     active
                       ? 'text-zinc-900 dark:text-zinc-100'
                       : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -282,7 +294,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                       className="absolute inset-0 rounded-xl bg-white dark:bg-[#232630] shadow-xs"
                     />
                   )}
-                  <span className="relative z-10 flex items-center gap-1.5">
+                  <span className="relative z-10 flex items-center gap-1.5 tabular-nums">
                     {t.icon}
                     {t.label}
                   </span>
@@ -292,127 +304,145 @@ export const StudyView: React.FC<StudyViewProps> = ({
           </div>
         </header>
 
-        {/* Minimal Study Mastery Overview Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[
-            { label: '今日待复习', value: `${dueCards.length}`, hint: 'FSRS 到期闪卡' },
-            { label: '连续学习', value: `${heatmap.currentStreak} 天`, hint: `近 12 周活跃 ${heatmap.activeDays} 天` },
-            {
-              label: '错题攻克',
-              value:
-                activeErrors.length > 0
-                  ? `${Math.round(
-                      (activeErrors.filter((e) => e.mastered).length / activeErrors.length) * 100,
-                    )}%`
-                  : '100%',
-              hint: `${activeErrors.filter((e) => !e.mastered).length} 题待攻克`,
-            },
-            { label: '记忆与知识', value: `${activeCards.length} / ${activeDocs.length}`, hint: '闪卡数 / 知识库文档' },
-          ].map((stat) => (
-            <div
-              key={stat.label}
-              className="rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] px-4 py-3"
-            >
-              <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                {stat.label}
-              </div>
-              <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
-                {stat.value}
-              </div>
-              <div className="text-[10.5px] text-zinc-400">{stat.hint}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* 12-Week Study Contribution Heatmap & Weak-Topic Radar */}
-        <div className="grid gap-4 lg:grid-cols-12">
-          <section className="lg:col-span-7 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Flame className="h-4 w-4 text-zinc-500" />
-                <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  12 周学习记录
-                </h2>
-              </div>
-              <span className="font-mono text-[11px] text-zinc-400">
-                累计 {heatmap.totalActions} 次
+        {subTab === 'review' ? (
+          <div className="flex flex-col gap-5 md:gap-6">
+            {/* Compact 1-line Mobile KPI Strip right above Flashcard Review Deck */}
+            <div className="flex md:hidden items-center justify-between gap-2 rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] px-3.5 py-2.5 text-xs tabular-nums text-zinc-600 dark:text-zinc-300">
+              <span>
+                待复习 <strong className="text-blue-600 dark:text-sky-400">{dueCards.length}</strong>
+              </span>
+              <span className="text-zinc-300 dark:text-zinc-700">·</span>
+              <span>
+                连续 <strong className="text-zinc-900 dark:text-zinc-100">{heatmap.currentStreak}</strong> 天
+              </span>
+              <span className="text-zinc-300 dark:text-zinc-700">·</span>
+              <span>
+                错题 <strong className="text-rose-600 dark:text-rose-400">{unmasteredErrorCount}</strong>
               </span>
             </div>
-            <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
-              {heatmap.cells.map((cell) => {
-                const bg =
-                  cell.level === 0
-                    ? 'bg-black/[0.05] dark:bg-white/[0.05]'
-                    : cell.level === 1
-                      ? 'bg-emerald-500/25'
-                      : cell.level === 2
-                        ? 'bg-emerald-500/50'
-                        : cell.level === 3
-                          ? 'bg-emerald-500/75'
-                          : 'bg-emerald-500';
-                return (
-                  <div
-                    key={cell.iso}
-                    title={`${cell.iso}：${cell.count} 次复习/专注`}
-                    className={`h-3.5 w-3.5 rounded-[4px] transition-colors ${bg}`}
-                  />
-                );
-              })}
-            </div>
-          </section>
 
-          <section className="lg:col-span-5 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2 mb-2.5">
-              <div className="flex items-center gap-2">
-                <Target className="h-4 w-4 text-zinc-500" />
-                <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  高频错题主题
-                </h2>
-              </div>
-              <span className="text-[10.5px] text-zinc-400">按未掌握聚类</span>
-            </div>
-            {weakTopics.length === 0 ? (
-              <p className="py-4 text-center text-xs text-zinc-400">
-                暂无未攻克错题，继续保持！
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {weakTopics.slice(0, 3).map((wt) => (
+            {/* Overview KPIs + 12-Week Heatmap + Weak-Topic Radar: Top on Desktop, Below Study Deck on Mobile */}
+            <div className="order-2 md:order-1 space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { label: '今日待复习', value: `${dueCards.length}`, hint: 'FSRS 到期闪卡' },
+                  { label: '连续学习', value: `${heatmap.currentStreak} 天`, hint: `近 12 周活跃 ${heatmap.activeDays} 天` },
+                  {
+                    label: '错题攻克',
+                    value:
+                      activeErrors.length > 0
+                        ? `${Math.round(
+                            (activeErrors.filter((e) => e.mastered).length / activeErrors.length) * 100,
+                          )}%`
+                        : '100%',
+                    hint: `${unmasteredErrorCount} 题待攻克`,
+                  },
+                  { label: '记忆与知识', value: `${activeCards.length} / ${activeDocs.length}`, hint: '闪卡数 / 知识库文档' },
+                ].map((stat) => (
                   <div
-                    key={wt.topic}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8] dark:bg-white/[0.025] px-3 py-2"
+                    key={stat.label}
+                    className="rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] px-4 py-3"
                   >
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-semibold text-zinc-800 dark:text-zinc-100">
-                        {wt.topic}
-                      </div>
-                      <div className="text-[10.5px] text-rose-500 font-mono">
-                        {wt.unmasteredCount} 道待攻克
-                      </div>
+                    <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                      {stat.label}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onAskExplainMistake(
-                          `我在「${wt.topic}」累计有 ${wt.unmasteredCount} 道错题（例如：${wt.sampleQuestions.join('；')}）。请针对这一薄弱考点，先做 3 句话核心易错点总结，再出 3 道变式自测题（iui:quiz）。`,
-                        )
-                      }
-                      className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-2.5 py-1 text-[10.5px] font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
-                    >
-                      <Sparkles className="h-3 w-3" />
-                      专项突破
-                    </button>
+                    <div className="mt-1 text-xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                      {stat.value}
+                    </div>
+                    <div className="text-[11px] tabular-nums text-zinc-400">{stat.hint}</div>
                   </div>
                 ))}
               </div>
-            )}
-          </section>
-        </div>
 
-        {subTab === 'review' ? (
-          <div className="space-y-8">
+              <div className="grid gap-4 lg:grid-cols-12">
+                <section className="lg:col-span-7 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Flame className="h-4 w-4 text-zinc-500" />
+                      <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        12 周学习记录
+                      </h2>
+                    </div>
+                    <span className="text-[11px] tabular-nums text-zinc-400">
+                      累计 {heatmap.totalActions} 次
+                    </span>
+                  </div>
+                  <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
+                    {heatmap.cells.map((cell) => {
+                      const bg =
+                        cell.level === 0
+                          ? 'bg-black/[0.05] dark:bg-white/[0.05]'
+                          : cell.level === 1
+                            ? 'bg-emerald-500/25'
+                            : cell.level === 2
+                              ? 'bg-emerald-500/50'
+                              : cell.level === 3
+                                ? 'bg-emerald-500/75'
+                                : 'bg-emerald-500';
+                      return (
+                        <div
+                          key={cell.iso}
+                          title={`${cell.iso}：${cell.count} 次复习/专注`}
+                          className={`h-3.5 w-3.5 rounded-[4px] transition-colors ${bg}`}
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="lg:col-span-5 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4 flex flex-col justify-between">
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Target className="h-4 w-4 text-zinc-500" />
+                      <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        高频错题主题
+                      </h2>
+                    </div>
+                    <span className="text-[11px] text-zinc-400">按未掌握聚类</span>
+                  </div>
+                  {weakTopics.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-zinc-400">
+                      暂无未攻克错题，继续保持！
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {weakTopics.slice(0, 3).map((wt) => (
+                        <div
+                          key={wt.topic}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8] dark:bg-white/[0.025] px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-zinc-800 dark:text-zinc-100">
+                              {wt.topic}
+                            </div>
+                            <div className="text-[11px] text-rose-500 tabular-nums">
+                              {wt.unmasteredCount} 道待攻克
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAskExplainMistake(
+                                `我在「${wt.topic}」累计有 ${wt.unmasteredCount} 道错题（例如：${wt.sampleQuestions.join('；')}）。请针对这一薄弱考点，先做 3 句话核心易错点总结，再出 3 道变式自测题（iui:quiz）。`,
+                              )
+                            }
+                            className="shrink-0 inline-flex min-h-9 items-center gap-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            专项突破
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+
+            {/* Primary Study Stage: Flashcard Review + Error Notebook (FIRST on mobile!) */}
+            <div className="order-1 md:order-2 space-y-6 md:space-y-8">
             {/* FSRS Flashcards Review */}
-            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5">
+            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4 sm:p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <GraduationCap className="h-4 w-4 text-zinc-500" />
@@ -420,14 +450,14 @@ export const StudyView: React.FC<StudyViewProps> = ({
                     <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                       闪卡复习
                     </h2>
-                    <span className="hidden sm:inline-flex items-center gap-1 text-[10.5px] text-zinc-400">
+                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-zinc-400">
                       <Keyboard className="h-3 w-3" />
                       空格翻转 · 数字键 1~4 评分
                     </span>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="rounded-full bg-black/[0.04] dark:bg-white/[0.06] px-3 py-1 font-mono text-xs tabular-nums text-zinc-600 dark:text-zinc-300">
+                  <div className="rounded-full bg-black/[0.04] dark:bg-white/[0.06] px-3 py-1 text-xs tabular-nums text-zinc-600 dark:text-zinc-300">
                     待复习 <strong className="text-blue-600 dark:text-sky-400">{dueCards.length}</strong> / {filteredCards.length}
                   </div>
                   <input
@@ -447,7 +477,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                       type="button"
                       onClick={() => ankiInputRef.current?.click()}
                       title="批量导入 Anki TSV / CSV 闪卡"
-                      className="inline-flex items-center gap-1 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                      className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                     >
                       <Upload className="h-3.5 w-3.5" />
                       导入 Anki
@@ -459,7 +489,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                         type="button"
                         onClick={handleExportAnki}
                         title="导出为 Anki 兼容 TSV 文件"
-                        className="inline-flex items-center gap-1 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                        className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5" />
                         导出
@@ -467,7 +497,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowLibrary((v) => !v)}
-                        className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                        className={`inline-flex min-h-9 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
                           showLibrary
                             ? 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-sky-300'
                             : 'border-black/[0.09] dark:border-white/[0.1] text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04]'
@@ -481,7 +511,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowCardForm((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     新建闪卡
@@ -491,14 +521,14 @@ export const StudyView: React.FC<StudyViewProps> = ({
 
               {/* Deck Filter Pills */}
               {deckNames.length > 0 && (
-                <div className="mb-4 flex flex-wrap gap-1.5">
+                <div className="mb-4 flex overflow-x-auto no-scrollbar gap-1.5 pb-0.5">
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedDeck('ALL');
                       setFlipped(false);
                     }}
-                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`min-h-8 shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                       selectedDeck === 'ALL'
                         ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
                         : 'bg-black/[0.045] text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300 hover:bg-black/[0.08]'
@@ -514,7 +544,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                         setSelectedDeck(deck);
                         setFlipped(false);
                       }}
-                      className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`min-h-8 shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                         selectedDeck === deck
                           ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
                           : 'bg-black/[0.045] text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300 hover:bg-black/[0.08]'
@@ -659,22 +689,27 @@ export const StudyView: React.FC<StudyViewProps> = ({
                           className="grid min-h-[210px] w-full cursor-pointer select-none"
                         >
                           <div
+                            aria-hidden={flipped}
                             style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
-                            className="col-start-1 row-start-1 relative flex flex-col items-center justify-center rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-gradient-to-b from-[#FAFAF8] to-[#F2F2EC] dark:from-[#1B1E26] dark:to-[#151820] px-6 pt-12 pb-6 text-center shadow-xs"
+                            className={`col-start-1 row-start-1 relative flex flex-col items-center justify-center rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-gradient-to-b from-[#FAFAF8] to-[#F2F2EC] dark:from-[#1B1E26] dark:to-[#151820] px-6 pt-12 pb-6 text-center shadow-xs ${
+                              flipped ? 'pointer-events-none' : 'pointer-events-auto'
+                            }`}
                           >
-                            <span className="absolute top-4 left-4 rounded-full bg-black/[0.05] dark:bg-white/[0.08] px-2.5 py-0.5 text-[10px] font-semibold text-zinc-500 dark:text-zinc-400">
+                            <span className="absolute top-4 left-4 rounded-full bg-black/[0.05] dark:bg-white/[0.08] px-2.5 py-0.5 text-[10.5px] font-semibold text-zinc-500 dark:text-zinc-400">
                               {currentCard.deck} · 正面
                             </span>
-                            <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5">
+                            <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
                               <button
                                 type="button"
+                                tabIndex={flipped ? -1 : 0}
                                 onClick={(e) => speakCardText(currentCard.front, e)}
                                 title="语音朗读正面（磨耳朵模式）"
-                                className="rounded-lg p-1.5 text-zinc-400 hover:bg-black/[0.06] hover:text-zinc-800 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100 cursor-pointer"
+                                aria-label="语音朗读正面"
+                                className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-black/[0.06] hover:text-zinc-800 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100 cursor-pointer"
                               >
                                 <Volume2 className="h-4 w-4" />
                               </button>
-                              <RotateCw className="h-4 w-4 text-zinc-400" />
+                              <RotateCw className="h-4 w-4 text-zinc-400 mr-1.5" />
                             </div>
                             <p className="text-base font-medium leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap break-words max-w-full">
                               {currentCard.front}
@@ -682,32 +717,37 @@ export const StudyView: React.FC<StudyViewProps> = ({
                             {currentCard.hint && (
                               <p className="mt-2.5 text-xs text-zinc-500">提示：{currentCard.hint}</p>
                             )}
-                            <span className="mt-4 text-[11px] text-zinc-400">
+                            <span className="mt-4 text-xs text-zinc-400">
                               轻触翻转答案 · 左右滑动快速评分
                             </span>
                           </div>
 
                           <div
+                            aria-hidden={!flipped}
                             style={{
                               backfaceVisibility: 'hidden',
                               WebkitBackfaceVisibility: 'hidden',
                               transform: 'rotateY(180deg)',
                             }}
-                            className="col-start-1 row-start-1 relative flex flex-col items-center justify-center rounded-2xl border border-blue-500/25 dark:border-sky-400/25 bg-gradient-to-b from-blue-50/75 to-white dark:from-sky-950/40 dark:to-[#151820] px-6 pt-12 pb-6 text-center shadow-xs"
+                            className={`col-start-1 row-start-1 relative flex flex-col items-center justify-center rounded-2xl border border-blue-500/25 dark:border-sky-400/25 bg-gradient-to-b from-blue-50/75 to-white dark:from-sky-950/40 dark:to-[#151820] px-6 pt-12 pb-6 text-center shadow-xs ${
+                              flipped ? 'pointer-events-auto' : 'pointer-events-none'
+                            }`}
                           >
-                            <span className="absolute top-4 left-4 rounded-full bg-blue-500/12 dark:bg-sky-400/15 px-2.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-sky-300">
+                            <span className="absolute top-4 left-4 rounded-full bg-blue-500/12 dark:bg-sky-400/15 px-2.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:text-sky-300">
                               {currentCard.deck} · 答案
                             </span>
-                            <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5">
+                            <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
                               <button
                                 type="button"
+                                tabIndex={flipped ? 0 : -1}
                                 onClick={(e) => speakCardText(currentCard.back, e)}
                                 title="语音朗读答案"
-                                className="rounded-lg p-1.5 text-blue-500/80 hover:bg-blue-500/10 dark:text-sky-400 cursor-pointer"
+                                aria-label="语音朗读答案"
+                                className="flex h-10 w-10 items-center justify-center rounded-xl text-blue-500/80 hover:bg-blue-500/10 dark:text-sky-400 cursor-pointer"
                               >
                                 <Volume2 className="h-4 w-4" />
                               </button>
-                              <RotateCw className="h-4 w-4 text-blue-500/70 dark:text-sky-400/70" />
+                              <RotateCw className="h-4 w-4 text-blue-500/70 dark:text-sky-400/70 mr-1.5" />
                             </div>
                             <p className="text-base font-medium leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap break-words max-w-full">
                               {currentCard.back}
@@ -725,10 +765,10 @@ export const StudyView: React.FC<StudyViewProps> = ({
                         type="button"
                         whileTap={{ scale: 0.95 }}
                         onClick={() => handleRateCurrent(r.rating)}
-                        className={`flex flex-col items-center rounded-xl border py-2.5 px-3 transition-colors cursor-pointer ${r.style}`}
+                        className={`flex min-h-14 flex-col items-center justify-center rounded-xl border py-2.5 px-3 transition-colors cursor-pointer ${r.style}`}
                       >
                         <span className="text-sm font-semibold">{r.label}</span>
-                        <span className="mt-0.5 font-mono text-[11px] tabular-nums opacity-75">
+                        <span className="mt-0.5 text-[11px] tabular-nums opacity-75">
                           {formatNextInterval(currentCard, r.rating)} 后
                         </span>
                       </motion.button>
@@ -778,7 +818,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                     exit={{ opacity: 0, height: 0 }}
                     className="mt-5 overflow-hidden border-t border-black/[0.06] dark:border-white/[0.07] pt-4 space-y-3"
                   >
-                    <div className="flex items-center gap-2 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-[#FAFAF8] dark:bg-white/[0.025] px-3 py-1.5">
+                    <div className="flex min-h-11 items-center gap-2 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-[#FAFAF8] dark:bg-white/[0.025] px-3 py-1.5">
                       <Search className="h-3.5 w-3.5 text-zinc-400" />
                       <input
                         type="text"
@@ -787,7 +827,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                         placeholder="搜索卡库正面、答案或卡组名..."
                         className="flex-1 bg-transparent text-xs text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
                       />
-                      <span className="font-mono text-[10.5px] text-zinc-400">
+                      <span className="text-[11px] tabular-nums text-zinc-400">
                         {libraryCards.length} 张
                       </span>
                     </div>
@@ -886,21 +926,45 @@ export const StudyView: React.FC<StudyViewProps> = ({
                                   setEditBack(card.back);
                                   setEditHint(card.hint ?? '');
                                 }}
-                                className="shrink-0 rounded-lg p-1 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
                                 title="编辑闪卡"
+                                aria-label="编辑闪卡"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
                             )}
                             {onDeleteFlashcard && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteFlashcard(card.id)}
-                                className="shrink-0 rounded-lg p-1 text-zinc-400 hover:text-rose-500 cursor-pointer"
-                                title="删除闪卡"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              confirmDeleteKey === `card:${card.id}` ? (
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onDeleteFlashcard(card.id);
+                                      setConfirmDeleteKey(null);
+                                    }}
+                                    className="min-h-8 rounded-lg bg-rose-600 px-2 text-[11px] font-semibold text-white cursor-pointer"
+                                  >
+                                    确认
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    className="min-h-8 rounded-lg px-1.5 text-[11px] text-zinc-500 cursor-pointer"
+                                  >
+                                    取消
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(`card:${card.id}`)}
+                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:text-rose-500 cursor-pointer"
+                                  title="删除闪卡"
+                                  aria-label="删除闪卡"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )
                             )}
                           </div>
                         );
@@ -912,14 +976,14 @@ export const StudyView: React.FC<StudyViewProps> = ({
             </section>
 
             {/* Error Notebook */}
-            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5">
+            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4 sm:p-5">
               <div className="mb-4 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <BookOpen className="h-4 w-4 text-zinc-500" />
                   <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">错题本</h2>
                 </div>
-                <span className="font-mono text-xs tabular-nums text-zinc-500">
-                  待攻克 {activeErrors.filter((e) => !e.mastered).length} / {activeErrors.length}
+                <span className="text-xs tabular-nums text-zinc-500">
+                  待攻克 {unmasteredErrorCount} / {activeErrors.length}
                 </span>
               </div>
 
@@ -929,84 +993,123 @@ export const StudyView: React.FC<StudyViewProps> = ({
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {activeErrors.map((err) => (
-                    <div
-                      key={err.id}
-                      className={`rounded-xl border p-4 transition-all ${
-                        err.mastered
-                          ? 'border-emerald-500/20 bg-emerald-500/[0.04] opacity-70'
-                          : 'border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8]/60 dark:bg-white/[0.02]'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <span className="rounded-full bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
-                          {err.topic}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <motion.button
-                            type="button"
-                            whileTap={{ scale: 0.95 }}
-                            onClick={() =>
-                              onAskExplainMistake(
-                                `我在「${err.topic}」有一道错题：\n题目：${err.question}\n我的选择：${err.userAnswer}\n正确答案：${err.correctAnswer}\n请用分步交互推导（iui:steps）帮我剖析易错原因，再出 1 道变式自测题。`,
-                              )
-                            }
-                            className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3 py-1 text-xs font-medium text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
-                          >
-                            <Sparkles className="h-3 w-3" />
-                            让 AI 分步精讲
-                          </motion.button>
-                          <button
-                            type="button"
-                            onClick={() => onToggleErrorMastered(err.id)}
-                            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                              err.mastered
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                : 'border border-black/[0.1] dark:border-white/[0.12] text-zinc-600 dark:text-zinc-300'
-                            }`}
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {err.mastered ? '已掌握' : '标记掌握'}
-                          </button>
-                          {onDeleteErrorNote && (
+                  {activeErrors.map((err) => {
+                    const delKey = `err:${err.id}`;
+                    const confirming = confirmDeleteKey === delKey;
+                    return (
+                      <div
+                        key={err.id}
+                        className={`rounded-xl border p-4 transition-all ${
+                          err.mastered
+                            ? 'border-emerald-500/20 bg-emerald-500/[0.04] opacity-75'
+                            : 'border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8]/60 dark:bg-white/[0.02]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded-full bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                            {err.topic}
+                          </span>
+                          {err.mastered && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
+                              <CheckCircle2 className="h-3 w-3" />
+                              已掌握
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-2.5 text-sm font-medium leading-relaxed text-zinc-900 dark:text-zinc-100">
+                          {err.question}
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                          <span className="text-rose-600 dark:text-rose-400">
+                            你的答案：{err.userAnswer}
+                          </span>
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            正确答案：{err.correctAnswer}
+                          </span>
+                        </div>
+                        {err.explanation && (
+                          <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                            解析：{err.explanation}
+                          </p>
+                        )}
+
+                        {/* Clean Bottom Card Action Footer */}
+                        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] dark:border-white/[0.07] pt-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.95 }}
+                              onClick={() =>
+                                onAskExplainMistake(
+                                  `我在「${err.topic}」有一道错题：\n题目：${err.question}\n我的选择：${err.userAnswer}\n正确答案：${err.correctAnswer}\n请用分步交互推导（iui:steps）帮我剖析易错原因，再出 1 道变式自测题。`,
+                                )
+                              }
+                              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              AI 分步精讲
+                            </motion.button>
                             <button
                               type="button"
-                              onClick={() => onDeleteErrorNote(err.id)}
-                              title="删除错题"
-                              className="rounded-lg p-1 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                              onClick={() => onToggleErrorMastered(err.id)}
+                              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                                err.mastered
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : 'border border-black/[0.1] dark:border-white/[0.12] text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                              }`}
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {err.mastered ? '已掌握' : '标记掌握'}
                             </button>
+                          </div>
+
+                          {onDeleteErrorNote && (
+                            confirming ? (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onDeleteErrorNote(err.id);
+                                    setConfirmDeleteKey(null);
+                                  }}
+                                  className="min-h-9 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white cursor-pointer"
+                                >
+                                  确认删除
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(null)}
+                                  className="min-h-9 rounded-lg px-2 text-xs text-zinc-500 cursor-pointer"
+                                >
+                                  取消
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(delKey)}
+                                title="删除错题"
+                                aria-label="删除错题"
+                                className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )
                           )}
                         </div>
                       </div>
-
-                      <p className="mt-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                        {err.question}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                        <span className="text-rose-600 dark:text-rose-400">
-                          你的答案：{err.userAnswer}
-                        </span>
-                        <span className="text-emerald-600 dark:text-emerald-400">
-                          正确答案：{err.correctAnswer}
-                        </span>
-                      </div>
-                      {err.explanation && (
-                        <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-                          解析：{err.explanation}
-                        </p>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
+            </div>
           </div>
         ) : (
           /* LOCAL KNOWLEDGE BASE (PDF / Markdown / Notes) */
-          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-5 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4 sm:p-5 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                   本地学习资料库（离线 BM25 检索 · 跨端同步）
@@ -1031,7 +1134,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                 whileTap={{ scale: 0.96 }}
                 disabled={importing}
                 onClick={() => fileRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                className="inline-flex min-h-11 w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-50 cursor-pointer"
               >
                 {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
                 {importing ? '正在解析文档...' : '导入 PDF / 笔记'}
@@ -1047,7 +1150,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
             {activeDocs.length === 0 ? (
               <div
                 onClick={() => fileRef.current?.click()}
-                className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-black/[0.1] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.02] py-12 text-center cursor-pointer hover:border-blue-500/50 transition-colors"
+                className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-black/[0.1] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.02] px-4 py-12 text-center cursor-pointer hover:border-blue-500/50 transition-colors"
               >
                 <BookMarked className="h-7 w-7 text-zinc-400 mb-2" />
                 <p className="text-sm font-medium text-zinc-700 dark:text-zinc-200">
@@ -1059,27 +1162,33 @@ export const StudyView: React.FC<StudyViewProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
-                {activeDocs.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8]/70 dark:bg-white/[0.02] p-4"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <FileText className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
-                        <div className="min-w-0">
+                {activeDocs.map((doc) => {
+                  const delKey = `doc:${doc.id}`;
+                  const confirming = confirmDeleteKey === delKey;
+                  return (
+                    <div
+                      key={doc.id}
+                      className="rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-[#FAFAF8]/70 dark:bg-white/[0.02] p-4"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <FileText className="h-4 w-4 shrink-0 mt-0.5 text-blue-600 dark:text-sky-400" />
+                        <div className="min-w-0 flex-1">
                           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                             {doc.title}
                           </h3>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-400">
-                            <span className="uppercase">{doc.sourceType}</span>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-zinc-400">
+                            <span className="uppercase font-mono">{doc.sourceType}</span>
                             {doc.pageCount ? <span>· {doc.pageCount} 页</span> : null}
                             <span>· {(doc.charCount / 1000).toFixed(1)}k 字符</span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                        {doc.content.slice(0, 220)}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.05] dark:border-white/[0.06] pt-3">
                         <motion.button
                           type="button"
                           whileTap={{ scale: 0.95 }}
@@ -1088,27 +1197,47 @@ export const StudyView: React.FC<StudyViewProps> = ({
                               `请结合本地知识库中的《${doc.title}》，帮我生成一套交互式复习套件：先用思维导图（iui:mindmap）梳理知识结构，再出 3 道重点自测题（iui:quiz）和 4 张记忆闪卡（iui:flashcard）。`,
                             )
                           }
-                          className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3 py-1.5 text-xs font-medium text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
                         >
                           <Sparkles className="h-3.5 w-3.5" />
                           一键生成复习套件
                         </motion.button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteKnowledgeDoc(doc.id)}
-                          className="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
-                          title="删除文档"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+
+                        {confirming ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteKnowledgeDoc(doc.id);
+                                setConfirmDeleteKey(null);
+                              }}
+                              className="min-h-9 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white cursor-pointer"
+                            >
+                              确认删除
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(null)}
+                              className="min-h-9 rounded-lg px-2 text-xs text-zinc-500 cursor-pointer"
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(delKey)}
+                            className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                            title="删除文档"
+                            aria-label="删除文档"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
-
-                    <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-                      {doc.content.slice(0, 220)}
-                    </p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

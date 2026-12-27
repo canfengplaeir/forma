@@ -55,7 +55,39 @@ async function githubFetchFile(
   if (!res.ok) {
     throw new Error(`GitHub read failed (${res.status}): ${await res.text()}`);
   }
-  const data = (await res.json()) as { content?: string; sha: string };
+  const data = (await res.json()) as {
+    content?: string;
+    encoding?: string;
+    size?: number;
+    sha: string;
+  };
+
+  // GitHub Contents API omits `content` (or returns encoding: "none") for files > 1 MB.
+  // Fall back to Git Blobs API so large workspaces (with PDFs/screenshots) are never wiped!
+  if ((!data.content || data.encoding === 'none') && data.sha && (data.size === undefined || data.size > 0)) {
+    const blobUrl = `https://api.github.com/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(
+      config.repo,
+    )}/git/blobs/${encodeURIComponent(data.sha)}`;
+    const blobRes = await fetch(blobUrl, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${config.token}`,
+      },
+    });
+    if (!blobRes.ok) {
+      throw new Error(`GitHub blob read failed (${blobRes.status}): ${await blobRes.text()}`);
+    }
+    const blobData = (await blobRes.json()) as { content?: string; encoding?: string };
+    const decoded =
+      blobData.content && blobData.encoding === 'base64'
+        ? decodeUtf8Base64(blobData.content)
+        : blobData.content ?? '';
+    return {
+      content: decoded,
+      sha: data.sha,
+    };
+  }
+
   return {
     content: data.content ? decodeUtf8Base64(data.content) : '',
     sha: data.sha,
@@ -116,19 +148,26 @@ export const gitSyncPlugin: SyncPlugin<GitPluginRuntimeConfig> = {
       if (!serverUrl) {
         return { ok: false, message: 'server-git 模式需要先填写自建服务端地址' };
       }
-      const res = await fetch(`${serverUrl}/api/git/status`, {
-        headers: config.serverSync?.authToken
-          ? { Authorization: `Bearer ${config.serverSync.authToken}` }
-          : undefined,
-      });
-      if (!res.ok) return { ok: false, message: `服务端 Git 状态检查失败：HTTP ${res.status}` };
-      const info = (await res.json()) as { initialized: boolean; branch?: string; remote?: string };
-      return {
-        ok: info.initialized,
-        message: info.initialized
-          ? `本机 Git 仓库已就绪（分支：${info.branch || 'main'}，远端：${info.remote || '未配置'}）`
-          : '服务端数据目录尚未初始化 Git 仓库（可在 data/workspace 中执行 git init）',
-      };
+      try {
+        const res = await fetch(`${serverUrl}/api/git/status`, {
+          headers: config.serverSync?.authToken
+            ? { Authorization: `Bearer ${config.serverSync.authToken}` }
+            : undefined,
+        });
+        if (!res.ok) return { ok: false, message: `服务端 Git 状态检查失败：HTTP ${res.status}` };
+        const info = (await res.json()) as { initialized: boolean; branch?: string; remote?: string };
+        return {
+          ok: info.initialized,
+          message: info.initialized
+            ? `本机 Git 仓库已就绪（分支：${info.branch || 'main'}，远端：${info.remote || '未配置'}）`
+            : '服务端数据目录尚未初始化 Git 仓库（可在 data/workspace 中执行 git init）',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message: `无法连接服务端检查 Git 状态：${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
     }
 
     if (!config.owner || !config.repo || !config.token) {

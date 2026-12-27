@@ -5,25 +5,27 @@
 @source "../../../packages/ui-engine/src";
 
 :root {
-  --forma-bg: #f9f8f6;
-  --forma-sidebar: #f3f2ee;
+  --forma-bg: #f8f7f4;
+  --forma-sidebar: #f2f1ed;
   --forma-surface: #ffffff;
-  --forma-surface-2: #f4f3ef;
+  --forma-surface-2: #f1f0ec;
+  --forma-border: rgba(24, 24, 27, 0.09);
   --forma-accent: #18181b;
   --forma-glow-a: transparent;
   --forma-glow-b: transparent;
-  --forma-track: rgba(24, 24, 27, 0.12);
+  --forma-track: rgba(24, 24, 27, 0.14);
 }
 
 .dark {
-  --forma-bg: #111113;
-  --forma-sidebar: #161618;
-  --forma-surface: #1b1b1e;
-  --forma-surface-2: #222226;
+  --forma-bg: #101114;
+  --forma-sidebar: #15161a;
+  --forma-surface: #1a1b20;
+  --forma-surface-2: #22232a;
+  --forma-border: rgba(255, 255, 255, 0.1);
   --forma-accent: #e4e4e7;
   --forma-glow-a: transparent;
   --forma-glow-b: transparent;
-  --forma-track: rgba(255, 255, 255, 0.14);
+  --forma-track: rgba(255, 255, 255, 0.16);
 }
 
 @layer base {
@@ -32,6 +34,7 @@
   #root {
     height: 100%;
     height: 100dvh;
+    height: var(--forma-vvh, 100dvh);
     overscroll-behavior: none;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
@@ -108,7 +111,12 @@
     0 12px 32px -12px rgba(0, 0, 0, 0.7);
 }
 
-/* Prevent wide KaTeX equations from breaking mobile viewport width */
+/* Prevent wide KaTeX equations & tables from breaking mobile viewport width */
+.forma-markdown {
+  font-size: 15px;
+  line-height: 1.72;
+}
+
 .forma-markdown .katex-display {
   overflow-x: auto;
   overflow-y: hidden;

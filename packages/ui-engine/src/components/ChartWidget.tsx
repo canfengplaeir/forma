@@ -35,9 +35,10 @@ export const ChartWidget: React.FC<Props> = ({ data, streaming, pinned, onPinTog
   }
 
   const rawMin = allValues.length > 0 ? Math.min(0, ...allValues) : 0;
-  const rawMax = allValues.length > 0 ? Math.max(...allValues) : 100;
-  const maxVal = rawMax === rawMin ? rawMin + 1 : rawMax * 1.12;
-  const minVal = rawMin;
+  const rawMax = allValues.length > 0 ? Math.max(0, ...allValues) : 100;
+  const span = rawMax - rawMin;
+  const maxVal = span === 0 ? rawMin + 1 : rawMax > 0 ? rawMax * 1.12 : 0;
+  const minVal = span === 0 ? rawMin : rawMin < 0 ? rawMin * 1.12 : rawMin;
 
   const xPos = (i: number) => {
     if (rows.length <= 1) return pad.left + plotW / 2;
@@ -176,17 +177,25 @@ export const ChartWidget: React.FC<Props> = ({ data, streaming, pinned, onPinTog
                     const groupW = Math.min(band * 0.68, 56);
                     const barW = groupW / Math.max(1, series.length);
                     const startX = xPos(rowIdx) - groupW / 2;
+                    const zeroY = yPos(0);
                     return (
-                      <g key={rowIdx} onMouseEnter={() => setHoveredIdx(rowIdx)}>
+                      <g
+                        key={rowIdx}
+                        onMouseEnter={() => setHoveredIdx(rowIdx)}
+                        onTouchStart={() => setHoveredIdx(rowIdx)}
+                        onClick={() => setHoveredIdx((cur) => (cur === rowIdx ? null : rowIdx))}
+                        className="cursor-pointer"
+                      >
                         {series.map((s, sIdx) => {
                           const v = Number(row[s.key]) || 0;
-                          const y = yPos(v);
-                          const h = Math.max(2, yPos(minVal) - y);
+                          const valY = yPos(v);
+                          const topY = Math.min(valY, zeroY);
+                          const h = Math.max(2, Math.abs(valY - zeroY));
                           return (
                             <rect
                               key={s.key}
                               x={startX + sIdx * barW + 1.5}
-                              y={y}
+                              y={topY}
                               width={Math.max(4, barW - 3)}
                               height={h}
                               rx={5}
@@ -208,7 +217,8 @@ export const ChartWidget: React.FC<Props> = ({ data, streaming, pinned, onPinTog
                     const linePath = pts
                       .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
                       .join(' ');
-                    const areaPath = `${linePath} L ${pts[pts.length - 1].x} ${yPos(minVal)} L ${pts[0].x} ${yPos(minVal)} Z`;
+                    const baselineY = yPos(minVal < 0 && maxVal <= 0 ? maxVal : minVal);
+                    const areaPath = `${linePath} L ${pts[pts.length - 1].x} ${baselineY} L ${pts[0].x} ${baselineY} Z`;
 
                     return (
                       <g key={s.key}>
@@ -224,8 +234,13 @@ export const ChartWidget: React.FC<Props> = ({ data, streaming, pinned, onPinTog
                           strokeLinejoin="round"
                         />
                         {pts.map((p, i) => (
-                          <g key={i} onMouseEnter={() => setHoveredIdx(i)}>
-                            <circle cx={p.x} cy={p.y} r={14} fill="transparent" className="cursor-pointer" />
+                          <g
+                            key={i}
+                            onMouseEnter={() => setHoveredIdx(i)}
+                            onTouchStart={() => setHoveredIdx(i)}
+                            onClick={() => setHoveredIdx((cur) => (cur === i ? null : i))}
+                          >
+                            <circle cx={p.x} cy={p.y} r={18} fill="transparent" className="cursor-pointer" />
                             <circle
                               cx={p.x}
                               cy={p.y}

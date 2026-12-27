@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Download,
   FunctionSquare,
@@ -85,12 +85,20 @@ export const MathPlotWidget: React.FC<MathPlotWidgetProps> = ({
     [data.points],
   );
 
+  const [userAdjustedViewport, setUserAdjustedViewport] = useState(false);
   const [viewport, setViewport] = useState({
     xMin: initXMin,
     xMax: initXMax,
     yMin: initYMin,
     yMax: initYMax,
   });
+
+  // Sync streamed xMin/xMax/yMin/yMax domains until the user manually pans or zooms
+  useEffect(() => {
+    if (!userAdjustedViewport) {
+      setViewport({ xMin: initXMin, xMax: initXMax, yMin: initYMin, yMax: initYMax });
+    }
+  }, [initXMin, initXMax, initYMin, initYMax, userAdjustedViewport]);
 
   const [paramValues, setParamValues] = useState<Record<string, number>>(() => {
     const map: Record<string, number> = {};
@@ -189,6 +197,7 @@ export const MathPlotWidget: React.FC<MathPlotWidgetProps> = ({
   }, [functions, effectiveParams, viewport, hoverX]);
 
   const zoom = (factor: number) => {
+    setUserAdjustedViewport(true);
     setViewport((v) => {
       const cx = (v.xMin + v.xMax) / 2;
       const cy = (v.yMin + v.yMax) / 2;
@@ -199,6 +208,7 @@ export const MathPlotWidget: React.FC<MathPlotWidgetProps> = ({
   };
 
   const panX = (direction: -1 | 1) => {
+    setUserAdjustedViewport(true);
     setViewport((v) => {
       const shift = (v.xMax - v.xMin) * 0.18 * direction;
       return { ...v, xMin: v.xMin + shift, xMax: v.xMax + shift };
@@ -206,6 +216,7 @@ export const MathPlotWidget: React.FC<MathPlotWidgetProps> = ({
   };
 
   const resetAll = () => {
+    setUserAdjustedViewport(false);
     setViewport({ xMin: initXMin, xMax: initXMax, yMin: initYMin, yMax: initYMax });
     const resetParams: Record<string, number> = {};
     for (const p of parameters) {
@@ -337,9 +348,12 @@ export const MathPlotWidget: React.FC<MathPlotWidgetProps> = ({
           <svg
             ref={svgRef}
             viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-            className="block h-auto w-full select-none touch-none"
+            className="block h-auto w-full select-none touch-pan-y"
             onMouseMove={(e) => handlePointer(e.clientX)}
             onMouseLeave={() => setHoverX(null)}
+            onTouchStart={(e) => {
+              if (e.touches[0]) handlePointer(e.touches[0].clientX);
+            }}
             onTouchMove={(e) => {
               if (e.touches[0]) handlePointer(e.touches[0].clientX);
             }}

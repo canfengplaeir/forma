@@ -12,8 +12,10 @@ import {
   exportFlashcardsToAnkiTsv,
   extractJsonByPath,
   interpolatePluginTemplate,
+  isLocalModelEndpoint,
   isUrlAllowedForPlugin,
   mergeWorkspaces,
+  normalizeWorkspaceSnapshot,
   parseAnkiTsv,
   parseFormaPluginJson,
   parseFormaPluginRegistryJson,
@@ -25,6 +27,7 @@ import {
   resolveStudioTheme,
   retrieveKnowledgePassages,
   scheduleFlashcard,
+  streamOpenAICompatibleChat,
 } from './index.js';
 
 describe('Intelligent UI streaming parser', () => {
@@ -701,6 +704,162 @@ describe('Studio Themes & Study Analytics (v0.4.0)', () => {
     if (segs[0].kind === 'widget') {
       expect(segs[0].status).toBe('complete');
       expect(segs[0].widgetType).toBe('checklist');
+    }
+  });
+
+  it('normalizes legacy/partial snapshots and merges same-day studyActivity monotonically (v1.4.0)', () => {
+    const normalizedNull = normalizeWorkspaceSnapshot(null);
+    expect(Object.keys(normalizedNull)).toEqual(
+      expect.arrayContaining([
+        'conversations',
+        'widgetStates',
+        'pinnedWidgets',
+        'flashcards',
+        'errorNotes',
+        'memories',
+        'knowledgeDocs',
+        'userPlugins',
+        'pluginSettings',
+        'mcpServers',
+        'studyActivity',
+        'promptTemplates',
+      ]),
+    );
+
+    const legacyPartial = normalizeWorkspaceSnapshot({
+      conversations: { c1: { id: 'c1', title: 'Old', messages: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' } },
+      flashcards: null,
+      studyActivity: undefined,
+    });
+    expect(legacyPartial.conversations.c1?.title).toBe('Old');
+    expect(legacyPartial.flashcards).toEqual({});
+    expect(legacyPartial.pluginSettings).toEqual({});
+    expect(legacyPartial.mcpServers).toEqual({});
+    expect(legacyPartial.studyActivity).toEqual({});
+    expect(legacyPartial.promptTemplates).toEqual({});
+
+    const pc = createEmptyWorkspace();
+    const android = createEmptyWorkspace();
+    pc.studyActivity = {
+      '2026-12-27': {
+        date: '2026-12-27',
+        reviews: 8,
+        quizSubmitted: 1,
+        pomodoros: 2,
+        updatedAt: '2026-12-27T10:00:00Z',
+      },
+    };
+    android.studyActivity = {
+      '2026-12-27': {
+        date: '2026-12-27',
+        reviews: 3,
+        quizSubmitted: 4,
+        pomodoros: 0,
+        updatedAt: '2026-12-27T11:00:00Z',
+      },
+    };
+
+    const firstMerge = mergeWorkspaces(pc, android);
+    expect(firstMerge.merged.studyActivity?.['2026-12-27']).toEqual({
+      date: '2026-12-27',
+      reviews: 8,
+      quizSubmitted: 4,
+      pomodoros: 2,
+      updatedAt: '2026-12-27T11:00:00Z',
+    });
+    // Idempotent on repeat sync
+    const secondMerge = mergeWorkspaces(firstMerge.merged, android);
+    expect(secondMerge.merged.studyActivity?.['2026-12-27']?.reviews).toBe(8);
+    expect(secondMerge.merged.studyActivity?.['2026-12-27']?.quizSubmitted).toBe(4);
+  });
+
+  it('detects local model endpoints, gates reasoning_content by provider, and flushes SSE tail & errors', async () => {
+    expect(isLocalModelEndpoint('http://localhost:11434/v1')).toBe(true);
+    expect(isLocalModelEndpoint('http://127.0.0.1:1234/v1')).toBe(true);
+    expect(isLocalModelEndpoint('http://[::1]:11434/v1')).toBe(true);
+    expect(isLocalModelEndpoint('http://192.168.1.50:11434/v1')).toBe(true);
+    expect(isLocalModelEndpoint('https://api.deepseek.com')).toBe(false);
+    expect(isLocalModelEndpoint('https://openrouter.ai/api/v1')).toBe(false);
+
+    const compatPayload = buildDeepSeekChatPayload({
+      config: {
+        providerId: 'openai-compatible',
+        apiKey: 'sk-compat',
+        baseUrl: 'https://api.openai.com/v1',
+        model: 'gpt-4.1',
+        thinkingEnabled: false,
+        reasoningEffort: 'none',
+        temperature: 0.7,
+      },
+      systemPrompt: 'SYS',
+      tools: [{ type: 'function', function: { name: 'save_memory', parameters: {} } }],
+      messages: [
+        {
+          id: 'u1',
+          role: 'user',
+          content: 'hi',
+          createdAt: '2026-12-27T00:00:00Z',
+          updatedAt: '2026-12-27T00:00:00Z',
+        },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: 'hello',
+          reasoningContent: 'internal thought',
+          createdAt: '2026-12-27T00:00:01Z',
+          updatedAt: '2026-12-27T00:00:01Z',
+        },
+      ],
+    });
+    const compatMsgs = compatPayload.messages as Array<Record<string, unknown>>;
+    expect(compatMsgs[2].reasoning_content).toBeUndefined();
+
+    // Test SSE tail flush (no trailing newline) and mid-stream json.error emission
+    const originalFetch = globalThis.fetch;
+    try {
+      const encoder = new TextEncoder();
+      const ssePayload =
+        'data: {"choices":[{"delta":{"content":"Hi"}}]}\n' +
+        'data: {"error":{"message":"Upstream rate limit"}}';
+      globalThis.fetch = (async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode(ssePayload));
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        )) as typeof fetch;
+
+      const chunks = [];
+      for await (const ch of streamOpenAICompatibleChat({
+        config: {
+          providerId: 'deepseek',
+          apiKey: 'sk-test',
+          baseUrl: 'https://api.deepseek.com',
+          model: 'deepseek-flash',
+          thinkingEnabled: false,
+          reasoningEffort: 'none',
+          temperature: 0.7,
+        },
+        systemPrompt: 'SYS',
+        messages: [
+          {
+            id: 'u1',
+            role: 'user',
+            content: 'test',
+            createdAt: '2026-12-27T00:00:00Z',
+            updatedAt: '2026-12-27T00:00:00Z',
+          },
+        ],
+      })) {
+        chunks.push(ch);
+      }
+      expect(chunks).toContainEqual({ type: 'content', text: 'Hi' });
+      expect(chunks).toContainEqual({ type: 'error', error: 'Upstream rate limit' });
+    } finally {
+      globalThis.fetch = originalFetch;
     }
   });
 });

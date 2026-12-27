@@ -3,6 +3,8 @@ import {
   createEmptyWorkspace,
   createFlashcardRecord,
   isCardDue,
+  mergeWorkspaces,
+  normalizeWorkspaceSnapshot,
   parseAnkiTsv,
   PluginRegistry,
   resolvePluginEffectiveSettings,
@@ -43,7 +45,11 @@ import {
 import { createDemoConversation } from '../data/demoConversation.js';
 import { streamFormaChat } from '../services/chatService.js';
 import { buildActiveAgentToolsSpec, executeFormaAgentTool } from '../services/agentTools.js';
-import { isTauriRuntime, syncNativeObsidianVault } from '../services/tauriBridge.js';
+import {
+  isTauriDesktop,
+  subscribeBeforeQuit,
+  syncNativeObsidianVault,
+} from '../services/tauriBridge.js';
 
 export type ActiveTab = 'chat' | 'workspace' | 'study' | 'plugins' | 'settings';
 
@@ -113,6 +119,9 @@ export function useAppStore() {
   const syncingRef = useRef(false);
   const autoSyncTimerRef = useRef<number | null>(null);
   const dirtyVersionRef = useRef(0);
+  const workspaceRef = useRef<WorkspaceSnapshot>(workspace);
+  workspaceRef.current = workspace;
+  const manuallyRenamedConvIdsRef = useRef<Set<string>>(new Set());
 
   const pushToast = useCallback((message: string, tone: ToastItem['tone'] = 'info') => {
     const id = uid('toast');
@@ -127,14 +136,32 @@ export function useAppStore() {
   }, []);
 
   useEffect(() => {
-    Promise.all([loadWorkspace(), loadSettings()]).then(([ws, cfg]) => {
-      setWorkspace(ws);
-      setSettings(cfg);
-      const sorted = Object.values(ws.conversations)
-        .filter((c) => !c.deletedAt)
-        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-      if (sorted[0]) setActiveConversationId(sorted[0].id);
-      setHydrated(true);
+    Promise.all([loadWorkspace(), loadSettings()])
+      .then(([ws, cfg]) => {
+        const safeWs = normalizeWorkspaceSnapshot(ws);
+        workspaceRef.current = safeWs;
+        setWorkspace(safeWs);
+        setSettings(cfg);
+        const sorted = Object.values(safeWs.conversations)
+          .filter((c) => !c.deletedAt)
+          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+        if (sorted[0]) setActiveConversationId(sorted[0].id);
+        setHydrated(true);
+      })
+      .catch((err) => {
+        console.error('[Forma Store] Hydration failed, falling back to clean workspace:', err);
+        const empty = createEmptyWorkspace();
+        workspaceRef.current = empty;
+        setWorkspace(empty);
+        setSettings(DEFAULT_SETTINGS);
+        setHydrated(true);
+      });
+  }, []);
+
+  // Flush any debounced workspace write when desktop tray Quit fires `forma://before-quit`
+  useEffect(() => {
+    return subscribeBeforeQuit(() => {
+      void flushWorkspaceSave();
     });
   }, []);
 
@@ -143,6 +170,7 @@ export function useAppStore() {
       if (markDirty) dirtyVersionRef.current += 1;
       setWorkspace((prev) => {
         const next = { ...updater(prev), exportedAt: new Date().toISOString() };
+        workspaceRef.current = next;
         void saveWorkspace(next);
         return next;
       });
@@ -225,6 +253,7 @@ export function useAppStore() {
     (convId: string, nextTitle: string) => {
       const trimmed = nextTitle.trim();
       if (!trimmed) return;
+      manuallyRenamedConvIdsRef.current.add(convId);
       const now = new Date().toISOString();
       persistWorkspace((prev) => {
         const target = prev.conversations[convId];
@@ -1067,10 +1096,11 @@ export function useAppStore() {
       let usageInfo: ChatMessage['usage'];
       const executedToolsUi: ToolCallRecord[] = [];
       const extraTurnMessages: RawApiMessage[] = [];
+      const initialConvTitle = workspaceRef.current.conversations[convId]?.title;
       const activeTools = settings.enableAgentTools
         ? buildActiveAgentToolsSpec(
-            Object.values(workspace.userPlugins ?? {}),
-            Object.values(workspace.mcpServers ?? {}),
+            Object.values(workspaceRef.current.userPlugins ?? {}),
+            Object.values(workspaceRef.current.mcpServers ?? {}),
           )
         : undefined;
 
@@ -1111,7 +1141,7 @@ export function useAppStore() {
 
           for await (const chunk of streamFormaChat({
             settings,
-            workspace,
+            workspace: workspaceRef.current,
             messages: historyForApi,
             pluginRegistry: formaPluginRegistry,
             extraTurnMessages: extraTurnMessages.length > 0 ? extraTurnMessages : undefined,
@@ -1177,7 +1207,7 @@ export function useAppStore() {
 
             try {
               const result = await executeFormaAgentTool(tc.name, tc.args, {
-                workspace,
+                workspace: workspaceRef.current,
                 settings,
                 addMemory,
                 addFlashcardsBatch,
@@ -1216,7 +1246,12 @@ export function useAppStore() {
         }
       } finally {
         // Auto-refine conversation title cleanly after the first assistant reply
-        if (accContent.trim() && historyForApi.length === 1) {
+        // unless the user manually renamed the conversation mid-stream
+        if (
+          accContent.trim() &&
+          historyForApi.length === 1 &&
+          !manuallyRenamedConvIdsRef.current.has(convId)
+        ) {
           const firstUser = historyForApi[0];
           const smartTitle = deriveSmartTitle(
             firstUser?.content ?? '',
@@ -1227,6 +1262,7 @@ export function useAppStore() {
             persistWorkspace((prev) => {
               const cur = prev.conversations[convId];
               if (!cur || cur.messages.length > 2) return prev;
+              if (initialConvTitle !== undefined && cur.title !== initialConvTitle) return prev;
               return {
                 ...prev,
                 conversations: {
@@ -1239,10 +1275,10 @@ export function useAppStore() {
         }
         abortRef.current = null;
         setIsStreaming(false);
-        flushWorkspaceSave();
+        void flushWorkspaceSave();
       }
     },
-    [addFlashcardsBatch, addMemory, persistWorkspace, settings, workspace],
+    [addFlashcardsBatch, addMemory, persistWorkspace, settings],
   );
 
   const sendMessage = useCallback(
@@ -1425,32 +1461,34 @@ export function useAppStore() {
       syncingRef.current = true;
       setSyncStatus((prev) => ({ ...prev, busy: true, error: undefined }));
       try {
+        const snapshot = workspaceRef.current;
         const res =
           pluginId === 'sync-server'
-            ? await serverSyncPlugin.sync(workspace, settings.serverSync)
+            ? await serverSyncPlugin.sync(snapshot, settings.serverSync)
             : pluginId === 'sync-git'
-              ? await gitSyncPlugin.sync(workspace, {
+              ? await gitSyncPlugin.sync(snapshot, {
                   ...settings.gitSync,
                   serverSync: settings.serverSync,
                 })
               : pluginId === 'sync-obsidian'
-                ? isTauriRuntime()
+                ? isTauriDesktop()
                   ? await syncNativeObsidianVault({
-                      workspace,
+                      workspace: snapshot,
                       vaultPath: settings.obsidianSync.vaultPath,
                       exportSubfolder: settings.obsidianSync.exportSubfolder,
                       importMarkdownToKnowledge: settings.obsidianSync.importMarkdownToKnowledge,
                     })
-                  : await obsidianSyncPlugin.sync(workspace, {
+                  : await obsidianSyncPlugin.sync(snapshot, {
                       ...settings.obsidianSync,
                       serverSync: settings.serverSync,
                     })
-                : await webdavSyncPlugin.sync(workspace, {
+                : await webdavSyncPlugin.sync(snapshot, {
                     ...settings.webdavSync,
                     serverSync: settings.serverSync,
                   });
 
-        persistWorkspace(() => res.merged, false);
+        const normalizedMerged = normalizeWorkspaceSnapshot(res.merged);
+        persistWorkspace((prev) => mergeWorkspaces(prev, normalizedMerged).merged, false);
         setSyncStatus({ busy: false, message: res.message, lastSyncedAt: res.syncedAt });
         if (!silent) {
           pushToast(res.message || '同步完成', 'success');
@@ -1472,7 +1510,6 @@ export function useAppStore() {
       settings.obsidianSync,
       settings.serverSync,
       settings.webdavSync,
-      workspace,
     ],
   );
 
@@ -1545,8 +1582,9 @@ export function useAppStore() {
       pushToast(`已扫码连接服务端：${pair.serverUrl}，正在同步...`, 'success');
 
       try {
-        const res = await serverSyncPlugin.sync(workspace, nextServerSync);
-        persistWorkspace(() => res.merged, false);
+        const res = await serverSyncPlugin.sync(workspaceRef.current, nextServerSync);
+        const normalizedMerged = normalizeWorkspaceSnapshot(res.merged);
+        persistWorkspace((prev) => mergeWorkspaces(prev, normalizedMerged).merged, false);
         setSyncStatus({ busy: false, message: res.message, lastSyncedAt: res.syncedAt });
         pushToast(res.message || '扫码配对并同步成功！', 'success');
       } catch (err) {
@@ -1555,14 +1593,14 @@ export function useAppStore() {
         pushToast(`已保存服务端地址，但首次同步失败：${msg}`, 'error');
       }
     },
-    [persistWorkspace, pushToast, settings.serverSync, updateSettings, workspace],
+    [persistWorkspace, pushToast, settings.serverSync, updateSettings],
   );
 
   const importWorkspaceJson = useCallback(
     (rawJson: string) => {
       const parsed = JSON.parse(rawJson) as WorkspaceSnapshot;
-      if (parsed.schemaVersion !== 1) throw new Error('不支持的备份格式版本');
-      persistWorkspace(() => parsed);
+      if (!parsed || parsed.schemaVersion !== 1) throw new Error('不支持的备份格式版本');
+      persistWorkspace(() => normalizeWorkspaceSnapshot(parsed));
       pushToast('备份已成功导入', 'success');
     },
     [persistWorkspace, pushToast],

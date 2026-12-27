@@ -10,7 +10,6 @@ import {
   HardDrive,
   KeyRound,
   Layers,
-  Monitor,
   Plus,
   RefreshCw,
   Server,
@@ -31,11 +30,12 @@ import {
   type UserComponentPlugin,
   type WorkspaceSnapshot,
 } from '@forma/core';
+import { FormaLogo } from './FormaLogo.js';
 import { MobileConnectPanel } from './MobileConnectPanel.js';
 import {
   getTauriRuntimeInfo,
   inspectNativeObsidianVault,
-  isTauriRuntime,
+  isTauriDesktop,
   pickLocalDirectory,
   type TauriRuntimeInfo,
 } from '../services/tauriBridge.js';
@@ -93,6 +93,33 @@ const PROVIDER_PRESETS: Array<{
     model: 'deepseek/deepseek-chat',
   },
 ];
+
+const ToggleSwitch: React.FC<{
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: React.ReactNode;
+}> = ({ checked, onChange, label }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    onClick={() => onChange(!checked)}
+    className="inline-flex min-h-11 items-center gap-3 text-left text-xs text-zinc-700 dark:text-zinc-200 cursor-pointer select-none"
+  >
+    <span
+      className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors ${
+        checked ? 'bg-blue-600 dark:bg-sky-500' : 'bg-black/[0.15] dark:bg-white/[0.16]'
+      }`}
+    >
+      <span
+        className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow-xs transition-transform ${
+          checked ? 'translate-x-[19px]' : 'translate-x-[3px]'
+        }`}
+      />
+    </span>
+    <span className="leading-snug">{label}</span>
+  </button>
+);
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
@@ -188,20 +215,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const tabs: Array<{ id: SettingsSection; label: string; icon: React.ReactNode }> = [
-    { id: 'model', label: '模型引擎', icon: <KeyRound className="h-3.5 w-3.5" /> },
-    { id: 'sync', label: '云同步', icon: <Cloud className="h-3.5 w-3.5" /> },
-    { id: 'mobile', label: '手机配对', icon: <Smartphone className="h-3.5 w-3.5" /> },
-    { id: 'general', label: '通用与外观', icon: <Sliders className="h-3.5 w-3.5" /> },
+    { id: 'model', label: '模型', icon: <KeyRound className="h-3.5 w-3.5 shrink-0" /> },
+    { id: 'sync', label: '云同步', icon: <Cloud className="h-3.5 w-3.5 shrink-0" /> },
+    { id: 'mobile', label: '手机配对', icon: <Smartphone className="h-3.5 w-3.5 shrink-0" /> },
+    { id: 'general', label: '通用外观', icon: <Sliders className="h-3.5 w-3.5 shrink-0" /> },
   ];
 
+  const desktopNative = isTauriDesktop();
   const inputCls =
-    'w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.03] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-blue-500/60 dark:focus:border-sky-400/60 focus:outline-none transition-colors';
+    'min-h-11 w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.03] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-blue-500/60 dark:focus:border-sky-400/60 focus:outline-none transition-colors';
 
   return (
-    <div className="h-full overflow-y-auto px-4 py-6 sm:px-8">
-      <div className="mx-auto max-w-3xl space-y-6 pb-10">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
+    <div className="h-full overflow-y-auto px-4 py-4 md:py-6 sm:px-8 safe-pb">
+      <div className="mx-auto max-w-3xl space-y-5 md:space-y-6 pb-10">
+        <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 md:gap-4">
+          <div className="hidden md:block">
             <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
               设置
             </h1>
@@ -210,8 +238,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </p>
           </div>
 
-          {/* Segmented control */}
-          <div className="inline-flex rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[#EFEFEA] dark:bg-white/[0.04] p-1">
+          {/* Single-row responsive segmented control */}
+          <div className="flex w-full md:w-auto overflow-x-auto no-scrollbar rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[#EFEFEA] dark:bg-white/[0.04] p-1">
             {tabs.map((t) => {
               const active = section === t.id;
               return (
@@ -219,7 +247,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   key={t.id}
                   type="button"
                   onClick={() => setSection(t.id)}
-                  className={`relative inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`relative flex-1 md:flex-initial inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl px-2.5 sm:px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     active
                       ? 'text-zinc-900 dark:text-zinc-100'
                       : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -303,10 +331,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className={inputCls}
                 >
                   <option value="deepseek" className="bg-white dark:bg-[#16181D]">
-                    DeepSeek 官方 API（V4.1-Flash / V4-Pro）
+                    DeepSeek 官方 API
                   </option>
                   <option value="openai-compatible" className="bg-white dark:bg-[#16181D]">
-                    自定义 OpenAI 兼容（Ollama / OpenRouter 等）
+                    自定义 OpenAI 兼容
                   </option>
                 </select>
               </div>
@@ -403,25 +431,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="border-t border-black/[0.06] dark:border-white/[0.07] pt-4 flex flex-wrap items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={settings.enableAgentTools}
-                  onChange={(e) =>
-                    onUpdateSettings((prev) => ({ ...prev, enableAgentTools: e.target.checked }))
-                  }
-                  className="rounded accent-blue-600"
-                />
-                <Wrench className="h-3.5 w-3.5 text-zinc-500" />
-                启用 Agent 自主工具调用（AI 可自动记偏好、查知识库、建闪卡、读学习进度）
-              </label>
+            <div className="border-t border-black/[0.06] dark:border-white/[0.07] pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <ToggleSwitch
+                checked={settings.enableAgentTools}
+                onChange={(checked) =>
+                  onUpdateSettings((prev) => ({ ...prev, enableAgentTools: checked }))
+                }
+                label={
+                  <span className="inline-flex items-center gap-1.5">
+                    <Wrench className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+                    启用 Agent 自主工具调用（记偏好、查知识库、建闪卡）
+                  </span>
+                }
+              />
 
               <button
                 type="button"
                 disabled={apiTesting}
                 onClick={() => void testModelApi()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] disabled:opacity-50 cursor-pointer"
+                className="inline-flex min-h-11 sm:min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-4 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] disabled:opacity-50 cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${apiTesting ? 'animate-spin' : ''}`} />
                 测试 API 连通性
@@ -452,7 +480,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </p>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={profileNameDraft}
@@ -467,7 +495,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onSaveProviderProfile(profileNameDraft);
                       setProfileNameDraft('');
                     }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     保存当前档案
@@ -544,20 +572,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </p>
                   </div>
                 </div>
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.autoSync.enabled}
-                    onChange={(e) =>
-                      onUpdateSettings((prev) => ({
-                        ...prev,
-                        autoSync: { ...prev.autoSync, enabled: e.target.checked },
-                      }))
-                    }
-                    className="rounded accent-blue-600"
-                  />
-                  启用自动同步
-                </label>
+                <ToggleSwitch
+                  checked={settings.autoSync.enabled}
+                  onChange={(checked) =>
+                    onUpdateSettings((prev) => ({
+                      ...prev,
+                      autoSync: { ...prev.autoSync, enabled: checked },
+                    }))
+                  }
+                  label={<span className="font-medium">启用自动同步</span>}
+                />
               </div>
 
               {settings.autoSync.enabled && (
@@ -610,21 +634,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className={`${inputCls} font-mono`}
                     />
                   </div>
-                  <div className="flex items-end pb-2">
-                    <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={settings.autoSync.syncOnFocus}
-                        onChange={(e) =>
-                          onUpdateSettings((prev) => ({
-                            ...prev,
-                            autoSync: { ...prev.autoSync, syncOnFocus: e.target.checked },
-                          }))
-                        }
-                        className="rounded accent-blue-600"
-                      />
-                      回到应用窗口时自动拉取
-                    </label>
+                  <div className="flex items-end">
+                    <ToggleSwitch
+                      checked={settings.autoSync.syncOnFocus}
+                      onChange={(checked) =>
+                        onUpdateSettings((prev) => ({
+                          ...prev,
+                          autoSync: { ...prev.autoSync, syncOnFocus: checked },
+                        }))
+                      }
+                      label="切回应用自动拉取"
+                    />
                   </div>
                 </div>
               )}
@@ -754,30 +774,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={settings.serverSync.useServerForChat}
-                  onChange={(e) =>
-                    onUpdateSettings((prev) => ({
-                      ...prev,
-                      connectionMode: e.target.checked ? 'server' : prev.connectionMode,
-                      serverSync: { ...prev.serverSync, useServerForChat: e.target.checked },
-                    }))
-                  }
-                  className="rounded accent-blue-600"
-                />
-                对话也经由自建服务端转发（服务端配置 DEEPSEEK_API_KEY 后，手机端免填 Key）
-              </label>
+              <ToggleSwitch
+                checked={settings.serverSync.useServerForChat}
+                onChange={(checked) =>
+                  onUpdateSettings((prev) => ({
+                    ...prev,
+                    connectionMode: checked ? 'server' : prev.connectionMode,
+                    serverSync: { ...prev.serverSync, useServerForChat: checked },
+                  }))
+                }
+                label="对话也经由自建服务端转发（服务端配置 Key 后手机免填）"
+              />
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={async () => {
-                    const res = await serverSyncPlugin.testConnection(settings.serverSync);
-                    setServerTestMsg({ ok: res.ok, text: res.message });
+                    try {
+                      const res = await serverSyncPlugin.testConnection(settings.serverSync);
+                      setServerTestMsg({ ok: res.ok, text: res.message });
+                    } catch (err) {
+                      setServerTestMsg({
+                        ok: false,
+                        text: `连接失败：${err instanceof Error ? err.message : String(err)}`,
+                      });
+                    }
                   }}
-                  className="rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                  className="min-h-11 sm:min-h-10 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-4 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   测试连接
                 </button>
@@ -785,7 +808,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   disabled={syncStatus.busy}
                   onClick={() => onRunSync('sync-server')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-10 items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 cursor-pointer"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${syncStatus.busy ? 'animate-spin' : ''}`} />
                   立即同步
@@ -912,13 +935,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    const res = await gitSyncPlugin.testConnection({
-                      ...settings.gitSync,
-                      serverSync: settings.serverSync,
-                    });
-                    setGitTestMsg({ ok: res.ok, text: res.message });
+                    try {
+                      const res = await gitSyncPlugin.testConnection({
+                        ...settings.gitSync,
+                        serverSync: settings.serverSync,
+                      });
+                      setGitTestMsg({ ok: res.ok, text: res.message });
+                    } catch (err) {
+                      setGitTestMsg({
+                        ok: false,
+                        text: `检查失败：${err instanceof Error ? err.message : String(err)}`,
+                      });
+                    }
                   }}
-                  className="rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                  className="min-h-11 sm:min-h-10 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-4 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   检查仓库
                 </button>
@@ -926,7 +956,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   disabled={syncStatus.busy}
                   onClick={() => onRunSync('sync-git')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-10 items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 cursor-pointer"
                 >
                   <GitBranch className="h-3.5 w-3.5" />
                   立即 Git 同步
@@ -1001,32 +1031,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={settings.webdavSync.useServerProxy}
-                  onChange={(e) =>
-                    onUpdateSettings((prev) => ({
-                      ...prev,
-                      webdavSync: { ...prev.webdavSync, useServerProxy: e.target.checked },
-                    }))
-                  }
-                  className="rounded accent-blue-600"
-                />
-                通过自建 Forma Server 代理 WebDAV 请求（推荐，避免浏览器跨域拦截）
-              </label>
+              <ToggleSwitch
+                checked={settings.webdavSync.useServerProxy}
+                onChange={(checked) =>
+                  onUpdateSettings((prev) => ({
+                    ...prev,
+                    webdavSync: { ...prev.webdavSync, useServerProxy: checked },
+                  }))
+                }
+                label="通过自建 Forma Server 代理 WebDAV 请求（避免跨域拦截）"
+              />
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={async () => {
-                    const res = await webdavSyncPlugin.testConnection({
-                      ...settings.webdavSync,
-                      serverSync: settings.serverSync,
-                    });
-                    setWebdavTestMsg({ ok: res.ok, text: res.message });
+                    try {
+                      const res = await webdavSyncPlugin.testConnection({
+                        ...settings.webdavSync,
+                        serverSync: settings.serverSync,
+                      });
+                      setWebdavTestMsg({ ok: res.ok, text: res.message });
+                    } catch (err) {
+                      setWebdavTestMsg({
+                        ok: false,
+                        text: `测试失败：${err instanceof Error ? err.message : String(err)}`,
+                      });
+                    }
                   }}
-                  className="rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                  className="min-h-11 sm:min-h-10 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-4 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   测试 WebDAV
                 </button>
@@ -1034,7 +1067,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   disabled={syncStatus.busy}
                   onClick={() => onRunSync('sync-webdav')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-10 items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 cursor-pointer"
                 >
                   <HardDrive className="h-3.5 w-3.5" />
                   立即 WebDAV 同步
@@ -1065,13 +1098,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     Obsidian / 本地 Markdown 笔记库双向同步
                   </h2>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    通过本机 Forma Server 自动扫描 .md 笔记进知识库，并把错题本/闪卡/记忆导出为带 YAML 头的 Markdown。
+                    {desktopNative
+                      ? '桌面端免服务直连本地文件系统：自动扫描 .md 笔记进知识库，并把错题本/闪卡/记忆导出为带 YAML 头的 Markdown。'
+                      : '通过自建 Forma Server 自动扫描 .md 笔记进知识库，并把错题本/闪卡/记忆导出为带 YAML 头的 Markdown。'}
                   </p>
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="sm:col-span-2 flex gap-2">
+                <div className="sm:col-span-2 flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={settings.obsidianSync.vaultPath}
@@ -1084,7 +1119,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     placeholder="本机笔记库绝对路径，如 C:\Users\HOPE\Documents\ObsidianVault"
                     className={`${inputCls} flex-1 font-mono`}
                   />
-                  {isTauriRuntime() && (
+                  {desktopNative && (
                     <button
                       type="button"
                       onClick={async () => {
@@ -1096,7 +1131,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           }));
                         }
                       }}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                      className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-4 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                     >
                       <FolderOpen className="h-3.5 w-3.5" />
                       选择目录
@@ -1115,41 +1150,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder="导出子目录名（默认 Forma）"
                   className={`${inputCls} font-mono`}
                 />
-                <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer px-1">
-                  <input
-                    type="checkbox"
-                    checked={settings.obsidianSync.importMarkdownToKnowledge}
-                    onChange={(e) =>
-                      onUpdateSettings((prev) => ({
-                        ...prev,
-                        obsidianSync: {
-                          ...prev.obsidianSync,
-                          importMarkdownToKnowledge: e.target.checked,
-                        },
-                      }))
-                    }
-                    className="rounded accent-blue-600"
-                  />
-                  同步导入笔记库的 .md 到知识库
-                </label>
+                <ToggleSwitch
+                  checked={settings.obsidianSync.importMarkdownToKnowledge}
+                  onChange={(checked) =>
+                    onUpdateSettings((prev) => ({
+                      ...prev,
+                      obsidianSync: {
+                        ...prev.obsidianSync,
+                        importMarkdownToKnowledge: checked,
+                      },
+                    }))
+                  }
+                  label="同步导入笔记库的 .md 到知识库"
+                />
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={async () => {
-                    const nativeRes = await inspectNativeObsidianVault(settings.obsidianSync.vaultPath);
-                    if (nativeRes) {
-                      setObsidianTestMsg({ ok: nativeRes.ok, text: nativeRes.message });
-                      return;
+                    try {
+                      if (desktopNative) {
+                        const nativeRes = await inspectNativeObsidianVault(
+                          settings.obsidianSync.vaultPath,
+                        );
+                        if (nativeRes) {
+                          setObsidianTestMsg({ ok: nativeRes.ok, text: nativeRes.message });
+                          return;
+                        }
+                      }
+                      const res = await obsidianSyncPlugin.testConnection({
+                        ...settings.obsidianSync,
+                        serverSync: settings.serverSync,
+                      });
+                      setObsidianTestMsg({ ok: res.ok, text: res.message });
+                    } catch (err) {
+                      setObsidianTestMsg({
+                        ok: false,
+                        text: `扫描失败：${err instanceof Error ? err.message : String(err)}`,
+                      });
                     }
-                    const res = await obsidianSyncPlugin.testConnection({
-                      ...settings.obsidianSync,
-                      serverSync: settings.serverSync,
-                    });
-                    setObsidianTestMsg({ ok: res.ok, text: res.message });
                   }}
-                  className="rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3 py-1.5 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                  className="min-h-11 sm:min-h-10 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-4 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   扫描笔记库
                 </button>
@@ -1157,7 +1199,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   disabled={syncStatus.busy}
                   onClick={() => onRunSync('sync-obsidian')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-10 items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 cursor-pointer"
                 >
                   <BookMarked className="h-3.5 w-3.5" />
                   立即双向同步
@@ -1218,30 +1260,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* Native Tauri v2 Runtime Status Banner */}
             <div className="border-t border-black/[0.06] dark:border-white/[0.07] pt-5">
             <div className="rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025] p-4">
-              <div className="flex items-center gap-2.5">
-                <Monitor className="h-4 w-4 text-blue-600 dark:text-sky-400 shrink-0" />
-                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  {tauriInfo
-                    ? `Tauri v2 原生客户端运行中（${tauriInfo.os} / ${tauriInfo.arch} · v${tauriInfo.version}）`
-                    : '当前运行在浏览器 / PWA 模式（可随时用 Tauri v2 启动原生 Windows / Android 端）'}
+              <div className="flex items-center gap-3">
+                <FormaLogo className="h-9 w-9 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    {tauriInfo
+                      ? `Forma 原生客户端（${tauriInfo.os} / ${tauriInfo.arch} · v${tauriInfo.version}）`
+                      : '当前运行在浏览器 / PWA 模式（支持 Windows 与 Android 原生客户端）'}
+                  </div>
+                  {tauriInfo ? (
+                    <div className="mt-1 space-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {tauriInfo.globalShortcut && (
+                        <div>
+                          全局唤起：<kbd className="rounded bg-black/[0.06] dark:bg-white/[0.1] px-1.5 py-0.5 font-mono">{tauriInfo.globalShortcut}</kbd> · 关闭自动最小化至托盘
+                        </div>
+                      )}
+                      <div className="font-mono break-all">
+                        本地数据目录：{tauriInfo.appDataDir}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      启动桌面端可体验系统托盘、全局快捷键唤起、原生通知与免服务直连 Obsidian。
+                    </p>
+                  )}
                 </div>
               </div>
-              {tauriInfo ? (
-                <div className="mt-2 space-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  {tauriInfo.globalShortcut && (
-                    <div>
-                      全局快速唤起快捷键：<kbd className="rounded bg-black/[0.06] dark:bg-white/[0.1] px-1.5 py-0.5 font-mono">{tauriInfo.globalShortcut}</kbd> · 点击关闭自动最小化至系统托盘
-                    </div>
-                  )}
-                  <div className="font-mono break-all">
-                    原生本地数据目录：{tauriInfo.appDataDir}
-                  </div>
-                </div>
-              ) : (
-                <p className="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  执行 <code className="font-mono">npm run dev:tauri</code> 体验 Windows 原生托盘、Alt+Space 全局呼出、系统通知与免服务直连 Obsidian。
-                </p>
-              )}
             </div>
             </div>
 
@@ -1348,12 +1392,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={handleExport}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3.5 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-10 items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-4 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
                   导出完整备份
                 </button>
-                <label className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-3.5 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer">
+                <label className="inline-flex min-h-11 sm:min-h-10 items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.1] px-4 py-2 text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer">
                   <Upload className="h-3.5 w-3.5" />
                   导入恢复
                   <input
@@ -1387,10 +1431,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {[
                   ['Ctrl / Cmd + K', '全局搜索对话、知识库、主题、模板与命令'],
                   ['Ctrl / Cmd + B', '折叠或展开侧边栏进入沉浸模式'],
-                  ['Alt + Space', 'Windows 桌面端全局一键唤起 / 隐藏'],
+                  [tauriInfo?.globalShortcut || 'Alt + Shift + Space', 'Windows 桌面端全局一键唤起 / 隐藏'],
                   ['/ 斜杠指令', '在对话框快速召唤 15 款内置组件或插件'],
                   ['Ctrl + V / 拖放', '直接粘贴题目截图或拖入 PDF/代码文档'],
-                  ['Android 手势', '左缘右滑开侧栏 · 闪卡右滑记得/左滑忘了'],
+                  ['Android 手势', '滑关侧栏 · 闪卡右滑记得 / 左滑忘了'],
                 ].map(([k, desc]) => (
                   <div
                     key={k}

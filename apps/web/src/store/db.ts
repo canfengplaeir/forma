@@ -2,6 +2,7 @@ import {
   createEmptyWorkspace,
   DEEPSEEK_DEFAULT_BASE_URL,
   mergeWorkspaces,
+  normalizeWorkspaceSnapshot,
   type AppSettings,
   type WorkspaceSnapshot,
 } from '@forma/core';
@@ -96,8 +97,12 @@ async function idbGet<T>(key: string): Promise<T | null> {
       req.onerror = () => reject(req.error);
     });
   } catch {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -111,7 +116,11 @@ async function idbSet<T>(key: string, value: T): Promise<void> {
       req.onerror = () => reject(req.error);
     });
   } catch {
-    localStorage.setItem(key, JSON.stringify(value));
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Ignore quota / private-mode localStorage errors
+    }
   }
 }
 
@@ -120,10 +129,13 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
     idbGet<WorkspaceSnapshot>(WORKSPACE_KEY),
     readNativeWorkspace(),
   ]);
-  if (idbSaved && nativeSaved) {
-    return mergeWorkspaces(idbSaved, nativeSaved).merged;
+  const safeIdb = idbSaved ? normalizeWorkspaceSnapshot(idbSaved) : null;
+  const safeNative = nativeSaved ? normalizeWorkspaceSnapshot(nativeSaved) : null;
+
+  if (safeIdb && safeNative) {
+    return normalizeWorkspaceSnapshot(mergeWorkspaces(safeIdb, safeNative).merged);
   }
-  return nativeSaved ?? idbSaved ?? createEmptyWorkspace();
+  return safeNative ?? safeIdb ?? createEmptyWorkspace();
 }
 
 let pendingWorkspace: WorkspaceSnapshot | null = null;
@@ -159,27 +171,29 @@ export function saveWorkspace(snapshot: WorkspaceSnapshot, immediate = false): P
   return Promise.resolve();
 }
 
-export function flushWorkspaceSave(): void {
-  if (!pendingWorkspace) return;
+export function flushWorkspaceSave(): Promise<void> {
+  if (!pendingWorkspace) return Promise.resolve();
   if (saveTimer !== null && typeof window !== 'undefined') {
     window.clearTimeout(saveTimer);
     saveTimer = null;
   }
   const snap = pendingWorkspace;
   pendingWorkspace = null;
-  void commitWorkspaceSave(snap);
+  return commitWorkspaceSave(snap);
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', flushWorkspaceSave);
+  window.addEventListener('beforeunload', () => {
+    void flushWorkspaceSave();
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushWorkspaceSave();
+    if (document.visibilityState === 'hidden') void flushWorkspaceSave();
   });
 }
 
 export async function loadSettings(): Promise<AppSettings> {
   const saved = await idbGet<Partial<AppSettings>>(SETTINGS_KEY);
-  if (!saved) return DEFAULT_SETTINGS;
+  if (!saved || typeof saved !== 'object') return DEFAULT_SETTINGS;
   return {
     ...DEFAULT_SETTINGS,
     ...saved,

@@ -512,6 +512,13 @@ export interface AppSettings {
   activeProviderProfileId?: string;
 }
 
+function asRecordMap<T>(value: unknown): Record<string, T> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  return value as Record<string, T>;
+}
+
 export function createEmptyWorkspace(): WorkspaceSnapshot {
   return {
     schemaVersion: 1,
@@ -528,5 +535,35 @@ export function createEmptyWorkspace(): WorkspaceSnapshot {
     mcpServers: {},
     studyActivity: {},
     promptTemplates: {},
+  };
+}
+
+/**
+ * Safely normalizes any legacy, partial, or untrusted workspace object so all
+ * 12 entity maps are guaranteed to be plain objects (never undefined/null/arrays).
+ */
+export function normalizeWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return createEmptyWorkspace();
+  }
+  const parsed = raw as Partial<WorkspaceSnapshot>;
+  return {
+    schemaVersion: 1,
+    exportedAt:
+      typeof parsed.exportedAt === 'string' && parsed.exportedAt.trim()
+        ? parsed.exportedAt
+        : new Date().toISOString(),
+    conversations: asRecordMap<Conversation>(parsed.conversations),
+    widgetStates: asRecordMap<WidgetState>(parsed.widgetStates),
+    pinnedWidgets: asRecordMap<PinnedWidget>(parsed.pinnedWidgets),
+    flashcards: asRecordMap<FlashcardRecord>(parsed.flashcards),
+    errorNotes: asRecordMap<ErrorNote>(parsed.errorNotes),
+    memories: asRecordMap<UserMemory>(parsed.memories),
+    knowledgeDocs: asRecordMap<KnowledgeDoc>(parsed.knowledgeDocs),
+    userPlugins: asRecordMap<UserComponentPlugin>(parsed.userPlugins),
+    pluginSettings: asRecordMap<PluginSettingsRecord>(parsed.pluginSettings),
+    mcpServers: asRecordMap<McpServerConfig>(parsed.mcpServers),
+    studyActivity: asRecordMap<StudyActivityDay>(parsed.studyActivity),
+    promptTemplates: asRecordMap<PromptTemplate>(parsed.promptTemplates),
   };
 }

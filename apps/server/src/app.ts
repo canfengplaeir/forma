@@ -7,6 +7,7 @@ import { stream } from 'hono/streaming';
 import {
   buildDeepSeekChatPayload,
   DEEPSEEK_DEFAULT_BASE_URL,
+  isLocalModelEndpoint,
   type ChatMessage,
   type ProviderConfig,
   type WorkspaceSnapshot,
@@ -304,8 +305,9 @@ export function createFormaServer(options: ServerOptions) {
       tools?: unknown[];
     };
 
+    const effectiveBaseUrl = body.config?.baseUrl?.trim() || DEEPSEEK_DEFAULT_BASE_URL;
     const apiKey = body.config?.apiKey?.trim() || options.defaultApiKey || '';
-    if (!apiKey) {
+    if (!apiKey && !isLocalModelEndpoint(effectiveBaseUrl)) {
       return c.json(
         { error: '未配置 API Key（请在客户端设置中填写，或在服务端环境变量设置 DEEPSEEK_API_KEY）' },
         400,
@@ -315,7 +317,7 @@ export function createFormaServer(options: ServerOptions) {
     const effectiveConfig: ProviderConfig = {
       ...body.config,
       apiKey,
-      baseUrl: body.config.baseUrl || DEEPSEEK_DEFAULT_BASE_URL,
+      baseUrl: effectiveBaseUrl,
     };
 
     const baseUrl = effectiveConfig.baseUrl.replace(/\/+$/, '');
@@ -336,7 +338,7 @@ export function createFormaServer(options: ServerOptions) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
       },
       body: JSON.stringify(payload),
       signal: c.req.raw.signal,

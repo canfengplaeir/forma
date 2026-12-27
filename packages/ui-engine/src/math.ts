@@ -123,25 +123,15 @@ export function evaluateMathExpression(expr: string, variables: Record<string, n
   }
 
   function parseTerm(): number {
-    let left = parsePower();
+    let left = parseUnary();
     while (peek()?.type === 'op' && (peek() as { type: 'op'; value: string }).value.match(/^[*\/%]$/)) {
       const op = (consume() as { type: 'op'; value: string }).value;
-      const right = parsePower();
+      const right = parseUnary();
       if (op === '*') left *= right;
       else if (op === '/') left = right === 0 ? NaN : left / right;
       else left = right === 0 ? NaN : left % right;
     }
     return left;
-  }
-
-  function parsePower(): number {
-    let base = parseUnary();
-    if (peek()?.type === 'op' && (peek() as { type: 'op'; value: string }).value === '^') {
-      consume();
-      const exponent = parsePower(); // right-associative
-      base = Math.pow(base, exponent);
-    }
-    return base;
   }
 
   function parseUnary(): number {
@@ -156,7 +146,17 @@ export function evaluateMathExpression(expr: string, variables: Record<string, n
         return -parseUnary();
       }
     }
-    return parsePrimary();
+    return parsePower();
+  }
+
+  function parsePower(): number {
+    let base = parsePrimary();
+    if (peek()?.type === 'op' && (peek() as { type: 'op'; value: string }).value === '^') {
+      consume();
+      const exponent = parseUnary(); // right-associative & supports 2^-3 while -x^2 = -(x^2)
+      base = Math.pow(base, exponent);
+    }
+    return base;
   }
 
   function parsePrimary(): number {

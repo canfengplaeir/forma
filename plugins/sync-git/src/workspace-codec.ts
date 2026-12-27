@@ -1,4 +1,8 @@
-import { createEmptyWorkspace, type WorkspaceSnapshot } from '@forma/core';
+import {
+  createEmptyWorkspace,
+  normalizeWorkspaceSnapshot,
+  type WorkspaceSnapshot,
+} from '@forma/core';
 
 export interface CanonicalTextFile {
   relativePath: string;
@@ -10,15 +14,16 @@ export interface CanonicalTextFile {
  * (canonical JSON per domain + Markdown overview) so Git diffs stay clean and reviewable.
  */
 export function workspaceToCanonicalFiles(snapshot: WorkspaceSnapshot): CanonicalTextFile[] {
+  const normalized = normalizeWorkspaceSnapshot(snapshot);
   const files: CanonicalTextFile[] = [];
 
   files.push({
     relativePath: 'workspace.json',
-    content: JSON.stringify(snapshot, null, 2) + '\n',
+    content: JSON.stringify(normalized, null, 2) + '\n',
   });
 
   // Also emit human-readable Markdown summaries for Git browsing / Obsidian interoperability
-  const activeNotes = Object.values(snapshot.errorNotes).filter((n) => !n.deletedAt);
+  const activeNotes = Object.values(normalized.errorNotes).filter((n) => !n.deletedAt);
   const errorMd = [
     '# Forma 错题本',
     '',
@@ -35,7 +40,7 @@ export function workspaceToCanonicalFiles(snapshot: WorkspaceSnapshot): Canonica
     content: errorMd,
   });
 
-  const activeCards = Object.values(snapshot.flashcards).filter((c) => !c.deletedAt);
+  const activeCards = Object.values(normalized.flashcards).filter((c) => !c.deletedAt);
   const cardsMd = [
     '# Forma 记忆闪卡',
     '',
@@ -54,19 +59,8 @@ export function workspaceToCanonicalFiles(snapshot: WorkspaceSnapshot): Canonica
 
 export function parseWorkspaceFromCanonicalJson(rawJson: string): WorkspaceSnapshot {
   try {
-    const parsed = JSON.parse(rawJson) as Partial<WorkspaceSnapshot>;
-    return {
-      schemaVersion: 1,
-      exportedAt: parsed.exportedAt || new Date().toISOString(),
-      conversations: parsed.conversations ?? {},
-      widgetStates: parsed.widgetStates ?? {},
-      pinnedWidgets: parsed.pinnedWidgets ?? {},
-      flashcards: parsed.flashcards ?? {},
-      errorNotes: parsed.errorNotes ?? {},
-      memories: parsed.memories ?? {},
-      knowledgeDocs: parsed.knowledgeDocs ?? {},
-      userPlugins: parsed.userPlugins ?? {},
-    };
+    const parsed = JSON.parse(rawJson) as unknown;
+    return normalizeWorkspaceSnapshot(parsed);
   } catch {
     return createEmptyWorkspace();
   }

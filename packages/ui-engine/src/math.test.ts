@@ -11,9 +11,13 @@ describe('safe recursive-descent math evaluator', () => {
     expect(Math.round(val)).toBe(16289);
   });
 
-  it('respects operator precedence and right-associative exponentiation', () => {
+  it('respects operator precedence, unary minus vs exponentiation, and right-associative powers', () => {
     expect(evaluateMathExpression('2 + 3 * 4', {})).toBe(14);
     expect(evaluateMathExpression('2 ^ 3 ^ 2', {})).toBe(512);
+    expect(evaluateMathExpression('-x^2', { x: 3 })).toBe(-9);
+    expect(evaluateMathExpression('(-x)^2', { x: 3 })).toBe(9);
+    expect(evaluateMathExpression('2^-3', {})).toBeCloseTo(0.125);
+    expect(evaluateMathExpression('-2^3^2', {})).toBe(-512);
     expect(evaluateMathExpression('-5 + round(3.14159, 2)', {})).toBeCloseTo(-1.86);
   });
 

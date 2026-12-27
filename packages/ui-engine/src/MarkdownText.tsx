@@ -25,28 +25,28 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
   };
 
   return (
-    <div className="my-3.5 overflow-hidden rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-[#141519] text-zinc-100 shadow-sm">
-      <div className="flex items-center justify-between border-b border-white/[0.07] bg-white/[0.03] px-3.5 py-2 text-[11px] text-zinc-400">
+    <div className="my-3.5 overflow-hidden rounded-xl border border-black/[0.08] dark:border-white/[0.09] bg-[#141519] text-zinc-100 shadow-sm">
+      <div className="flex items-center justify-between border-b border-white/[0.07] bg-white/[0.03] px-3.5 py-1.5 text-[11px] text-zinc-400">
         <span className="font-mono uppercase tracking-wider">{language || 'code'}</span>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100 transition-colors cursor-pointer"
+          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-zinc-300 hover:bg-white/[0.08] hover:text-zinc-100 transition-colors cursor-pointer"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-emerald-400" />
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
               <span className="text-emerald-400">已复制</span>
             </>
           ) : (
             <>
-              <Copy className="h-3 w-3" />
+              <Copy className="h-3.5 w-3.5" />
               <span>复制</span>
             </>
           )}
         </button>
       </div>
-      <pre className="overflow-x-auto p-4 text-[12.5px] leading-relaxed font-mono m-0 bg-transparent">
+      <pre className="overflow-x-auto !p-3.5 sm:!p-4 text-[12.5px] leading-relaxed font-mono !m-0 !bg-transparent">
         <code>
           {tokens.map((tok, idx) =>
             tok.kind === 'plain' ? (
@@ -65,7 +65,7 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
 
 export const MarkdownText: React.FC<MarkdownTextProps> = ({ content }) => {
   return (
-    <div className="forma-markdown min-w-0 max-w-none prose prose-zinc dark:prose-invert prose-p:my-2.5 prose-p:leading-[1.78] prose-p:text-[14.5px] prose-headings:tracking-[-0.02em] prose-headings:font-semibold prose-h2:text-[16px] prose-h3:text-[15px] prose-h2:mt-5 prose-h2:mb-2 prose-h3:mt-4 prose-h3:mb-1.5 prose-ul:my-2.5 prose-ol:my-2.5 prose-li:my-1 prose-li:text-[14.5px] prose-blockquote:border-l-2 prose-blockquote:border-zinc-300 dark:prose-blockquote:border-zinc-700 prose-blockquote:bg-transparent prose-blockquote:py-0.5 prose-blockquote:px-3.5 prose-pre:p-0 prose-pre:bg-transparent break-words overflow-x-hidden">
+    <div className="forma-markdown min-w-0 max-w-none prose prose-zinc dark:prose-invert prose-p:my-2.5 prose-p:leading-[1.72] prose-p:text-[15px] sm:prose-p:text-[14.5px] prose-headings:tracking-[-0.02em] prose-headings:font-semibold prose-h2:text-[16px] prose-h3:text-[15px] prose-h2:mt-5 prose-h2:mb-2 prose-h3:mt-4 prose-h3:mb-1.5 prose-ul:my-2.5 prose-ol:my-2.5 prose-li:my-1 prose-li:text-[15px] sm:prose-li:text-[14.5px] prose-blockquote:border-l-2 prose-blockquote:border-zinc-300 dark:prose-blockquote:border-zinc-700 prose-blockquote:bg-transparent prose-blockquote:py-0.5 prose-blockquote:px-3.5 prose-pre:bg-transparent break-words overflow-x-hidden">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
@@ -96,19 +96,19 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({ content }) => {
             );
           },
           table: ({ children }) => (
-            <div className="overflow-x-auto my-4 rounded-xl border border-black/[0.07] dark:border-white/[0.08]">
-              <table className="min-w-full divide-y divide-black/[0.06] dark:divide-white/[0.07] text-sm m-0">
+            <div className="my-4 w-full overflow-x-auto rounded-xl border border-black/[0.08] dark:border-white/[0.09] [-webkit-overflow-scrolling:touch]">
+              <table className="w-max min-w-full border-collapse divide-y divide-black/[0.06] dark:divide-white/[0.07] text-[13.5px] !m-0">
                 {children}
               </table>
             </div>
           ),
           th: ({ children }) => (
-            <th className="bg-[#FAFAF8] dark:bg-white/[0.03] px-3.5 py-2.5 text-left text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+            <th className="whitespace-nowrap bg-[#F5F4F0] dark:bg-white/[0.04] px-3.5 py-2.5 text-left text-xs font-semibold text-zinc-700 dark:text-zinc-200">
               {children}
             </th>
           ),
           td: ({ children }) => (
-            <td className="px-3.5 py-2.5 border-t border-black/[0.05] dark:border-white/[0.05] text-zinc-700 dark:text-zinc-200">
+            <td className="min-w-[104px] max-w-[260px] break-words align-top px-3.5 py-2.5 border-t border-black/[0.06] dark:border-white/[0.06] leading-relaxed text-zinc-700 dark:text-zinc-200">
               {children}
             </td>
           ),

@@ -37,7 +37,7 @@ function buildCodeRunnerHtml(
   const safeCode = JSON.stringify(code).replace(/<\/script>/gi, '<\\/script>');
   const safeTests = JSON.stringify(tests).replace(/<\/script>/gi, '<\\/script>');
   return `<!DOCTYPE html><html><head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';">
 </head><body><script>
 (function() {
   var logs = [];
@@ -117,6 +117,15 @@ export const CodeLabWidget: React.FC<Props> = ({
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [runnerDoc]);
+
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+    };
+  }, []);
 
   const handleRun = () => {
     if (streaming || running) return;

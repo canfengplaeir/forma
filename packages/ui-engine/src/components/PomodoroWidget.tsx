@@ -35,6 +35,9 @@ function playGentleChime() {
       osc.start(start);
       osc.stop(start + 0.6);
     });
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 1000);
   } catch {
     // Ignore audio restrictions
   }
@@ -56,6 +59,7 @@ export const PomodoroWidget: React.FC<Props> = ({
   const [phase, setPhase] = useState<'work' | 'break'>('work');
   const [secondsLeft, setSecondsLeft] = useState(workMins * 60);
   const [running, setRunning] = useState(false);
+  const hasStartedRef = useRef(false);
   const completedRef = useRef(state?.completedSessions ?? 0);
   completedRef.current = state?.completedSessions ?? 0;
 
@@ -63,12 +67,12 @@ export const PomodoroWidget: React.FC<Props> = ({
   const totalSeconds = (phase === 'work' ? workMins : breakMins) * 60;
   const progress = Math.min(1, Math.max(0, 1 - secondsLeft / Math.max(1, totalSeconds)));
 
-  // Keep duration in sync if workMinutes/breakMinutes arrive while streaming and timer hasn't started
+  // Keep duration in sync if workMinutes/breakMinutes arrive while streaming and timer hasn't started yet
   useEffect(() => {
-    if (!running) {
+    if (!hasStartedRef.current) {
       setSecondsLeft((phase === 'work' ? workMins : breakMins) * 60);
     }
-  }, [workMins, breakMins, phase, running]);
+  }, [workMins, breakMins, phase]);
 
   // Pure countdown tick (no side effects inside state updater — React 19 StrictMode safe)
   useEffect(() => {
@@ -83,6 +87,7 @@ export const PomodoroWidget: React.FC<Props> = ({
   useEffect(() => {
     if (!running || secondsLeft > 0) return;
     playGentleChime();
+    hasStartedRef.current = false;
     setRunning(false);
     if (phase === 'work') {
       const nextCount = completedRef.current + 1;
@@ -101,9 +106,17 @@ export const PomodoroWidget: React.FC<Props> = ({
   }, [running, secondsLeft, phase, workMins, breakMins, data.title, onComplete, onStateChange]);
 
   const switchPhase = (nextPhase: 'work' | 'break') => {
+    hasStartedRef.current = false;
     setRunning(false);
     setPhase(nextPhase);
     setSecondsLeft((nextPhase === 'work' ? workMins : breakMins) * 60);
+  };
+
+  const toggleRunning = () => {
+    setRunning((prev) => {
+      if (!prev) hasStartedRef.current = true;
+      return !prev;
+    });
   };
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
@@ -195,7 +208,7 @@ export const PomodoroWidget: React.FC<Props> = ({
             <motion.button
               type="button"
               whileTap={{ scale: 0.95 }}
-              onClick={() => setRunning((r) => !r)}
+              onClick={toggleRunning}
               className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer"
             >
               {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}

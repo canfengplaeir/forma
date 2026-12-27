@@ -10,8 +10,8 @@ import { FormaLogo } from './FormaLogo.js';
 import {
   desktopWindowHideToTray,
   desktopWindowMinimize,
-  desktopWindowStartDragging,
   desktopWindowToggleMaximize,
+  getTauriRuntimeInfo,
   subscribeWindowMaximized,
 } from '../services/tauriBridge.js';
 
@@ -25,7 +25,8 @@ interface DesktopTitlebarProps {
 
 /**
  * Clean frameless Windows / Desktop titlebar for Tauri v2 (`decorations: false`).
- * Focused purely on window navigation, global search trigger, and native Win11 caption controls.
+ * Relies purely on native `data-tauri-drag-region` so single-drag, Aero Snap,
+ * and native double-click maximize/restore work reliably without JS race conditions.
  */
 export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
   title,
@@ -35,44 +36,53 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
   onMaximizedChange,
 }) => {
   const [maximized, setMaximized] = useState(false);
+  const [globalShortcut, setGlobalShortcut] = useState<string | null>(null);
 
   useEffect(() => {
-    let cleanup = () => {};
+    let disposed = false;
+    let cleanup: (() => void) | null = null;
+
     void subscribeWindowMaximized((next) => {
+      if (disposed) return;
       setMaximized(next);
       onMaximizedChange?.(next);
     }).then((fn) => {
-      cleanup = fn;
+      if (disposed) {
+        fn();
+      } else {
+        cleanup = fn;
+      }
     });
-    return () => cleanup();
+
+    void getTauriRuntimeInfo().then((info) => {
+      if (!disposed) {
+        setGlobalShortcut(info?.globalShortcut ?? null);
+      }
+    });
+
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
   }, [onMaximizedChange]);
 
-  const handleDragMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('button, input, a, [data-no-drag="true"]')) return;
-    if (e.detail === 2) {
-      void desktopWindowToggleMaximize().then((next) => {
-        setMaximized(next);
-        onMaximizedChange?.(next);
-      });
-      return;
-    }
-    void desktopWindowStartDragging();
-  };
+  const hideTooltip = globalShortcut
+    ? `隐藏到托盘（${globalShortcut} 唤起）`
+    : '隐藏到系统托盘';
 
   return (
     <header
       data-tauri-drag-region
-      onMouseDown={handleDragMouseDown}
       className="relative z-40 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-black/[0.06] dark:border-white/[0.07] bg-[var(--forma-sidebar)] pl-2.5 pr-0"
     >
       {/* Left: Sidebar toggle + brand + breadcrumb */}
       <div className="flex min-w-0 flex-1 items-center gap-2 pr-3" data-tauri-drag-region>
         <button
           type="button"
+          data-tauri-drag-region="false"
           onClick={onToggleSidebar}
           title={sidebarCollapsed ? '展开侧栏 (Ctrl+B)' : '收起侧栏 (Ctrl+B)'}
+          aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100 transition-colors cursor-pointer"
         >
           {sidebarCollapsed ? (
@@ -98,6 +108,7 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
       <div className="hidden sm:flex shrink-0 items-center justify-center px-2">
         <button
           type="button"
+          data-tauri-drag-region="false"
           onClick={onOpenPalette}
           className="flex h-[26px] w-[240px] lg:w-[300px] items-center justify-between gap-2 rounded-md border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)]/80 px-2.5 text-[11.5px] text-zinc-400 hover:border-black/[0.14] dark:hover:border-white/[0.16] hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
         >
@@ -111,9 +122,10 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
 
       {/* Right: Windows 11 Caption Controls */}
       <div className="flex flex-1 items-center justify-end" data-tauri-drag-region>
-        <div className="flex h-[38px] items-stretch">
+        <div className="flex h-[38px] items-stretch" data-tauri-drag-region="false">
           <button
             type="button"
+            data-tauri-drag-region="false"
             onClick={() => void desktopWindowMinimize()}
             title="最小化"
             aria-label="最小化"
@@ -124,6 +136,7 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
 
           <button
             type="button"
+            data-tauri-drag-region="false"
             onClick={() =>
               void desktopWindowToggleMaximize().then((next) => {
                 setMaximized(next);
@@ -148,8 +161,9 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
 
           <button
             type="button"
+            data-tauri-drag-region="false"
             onClick={() => void desktopWindowHideToTray()}
-            title="隐藏到托盘（Alt+Space 唤起）"
+            title={hideTooltip}
             aria-label="关闭窗口"
             className="flex w-[46px] items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-[#E81123] hover:text-white transition-colors cursor-pointer"
           >

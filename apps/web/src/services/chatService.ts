@@ -2,6 +2,7 @@ import {
   buildDynamicContextSummary,
   buildPlainSystemPrompt,
   buildStaticSystemPrompt,
+  isLocalModelEndpoint,
   retrieveKnowledgePassages,
   streamOpenAICompatibleChat,
   type AppSettings,
@@ -21,6 +22,95 @@ export interface RunChatParams {
   extraTurnMessages?: RawApiMessage[];
   tools?: unknown[];
   signal?: AbortSignal;
+}
+
+interface ParsedSseLine {
+  done: boolean;
+  chunks: StreamChunk[];
+}
+
+function parseSseDataLine(rawLine: string): ParsedSseLine {
+  const line = rawLine.trim();
+  if (!line || !line.startsWith('data:')) {
+    return { done: false, chunks: [] };
+  }
+  const dataStr = line.slice(5).trim();
+  if (dataStr === '[DONE]') {
+    return { done: true, chunks: [{ type: 'done' }] };
+  }
+  try {
+    const json = JSON.parse(dataStr) as {
+      error?: string | { message?: string; code?: string | number };
+      choices?: Array<{
+        delta?: {
+          content?: string | null;
+          reasoning_content?: string | null;
+          tool_calls?: Array<{
+            index?: number;
+            id?: string;
+            function?: { name?: string; arguments?: string };
+          }>;
+        };
+      }>;
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_cache_hit_tokens?: number;
+        prompt_cache_miss_tokens?: number;
+        prompt_tokens_details?: { cached_tokens?: number };
+      };
+    };
+
+    if (json.error) {
+      const errMsg =
+        typeof json.error === 'string'
+          ? json.error
+          : json.error.message || JSON.stringify(json.error);
+      return {
+        done: true,
+        chunks: [{ type: 'error', error: errMsg }],
+      };
+    }
+
+    const chunks: StreamChunk[] = [];
+    const delta = json.choices?.[0]?.delta;
+    if (delta?.reasoning_content) {
+      chunks.push({ type: 'reasoning', text: delta.reasoning_content });
+    }
+    if (delta?.content) {
+      chunks.push({ type: 'content', text: delta.content });
+    }
+    if (Array.isArray(delta?.tool_calls)) {
+      for (const tc of delta.tool_calls) {
+        chunks.push({
+          type: 'tool_call_delta',
+          toolCallDelta: {
+            index: tc.index ?? 0,
+            id: tc.id,
+            name: tc.function?.name,
+            argumentsChunk: tc.function?.arguments,
+          },
+        });
+      }
+    }
+    if (json.usage) {
+      const cacheHit =
+        json.usage.prompt_cache_hit_tokens ?? json.usage.prompt_tokens_details?.cached_tokens;
+      chunks.push({
+        type: 'usage',
+        usage: {
+          promptTokens: json.usage.prompt_tokens,
+          completionTokens: json.usage.completion_tokens,
+          cacheHitTokens: cacheHit,
+          cacheMissTokens: json.usage.prompt_cache_miss_tokens,
+        },
+      });
+    }
+    return { done: false, chunks };
+  } catch {
+    // Ignore keepalive / malformed SSE comments
+    return { done: false, chunks: [] };
+  }
 }
 
 /**
@@ -84,7 +174,7 @@ export async function* streamFormaChat(params: RunChatParams): AsyncIterable<Str
     Boolean(settings.serverSync.serverUrl.trim());
 
   if (!useServerProxy) {
-    if (!settings.provider.apiKey.trim() && !settings.provider.baseUrl.includes('localhost')) {
+    if (!settings.provider.apiKey.trim() && !isLocalModelEndpoint(settings.provider.baseUrl)) {
       yield {
         type: 'error',
         error: '请先在「设置」中填入 DeepSeek API Key，或点击首页的「体验 Intelligent UI 离线交互演示」先试用离线组件。',
@@ -144,69 +234,22 @@ export async function* streamFormaChat(params: RunChatParams): AsyncIterable<Str
       buffer = lines.pop() ?? '';
 
       for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line || !line.startsWith('data:')) continue;
-        const dataStr = line.slice(5).trim();
-        if (dataStr === '[DONE]') {
-          yield { type: 'done' };
-          return;
-        }
-        try {
-          const json = JSON.parse(dataStr) as {
-            choices?: Array<{
-              delta?: {
-                content?: string | null;
-                reasoning_content?: string | null;
-                tool_calls?: Array<{
-                  index?: number;
-                  id?: string;
-                  function?: { name?: string; arguments?: string };
-                }>;
-              };
-            }>;
-            usage?: {
-              prompt_tokens?: number;
-              completion_tokens?: number;
-              prompt_cache_hit_tokens?: number;
-              prompt_cache_miss_tokens?: number;
-              prompt_tokens_details?: { cached_tokens?: number };
-            };
-          };
-          const delta = json.choices?.[0]?.delta;
-          if (delta?.reasoning_content) yield { type: 'reasoning', text: delta.reasoning_content };
-          if (delta?.content) yield { type: 'content', text: delta.content };
-          if (Array.isArray(delta?.tool_calls)) {
-            for (const tc of delta.tool_calls) {
-              yield {
-                type: 'tool_call_delta',
-                toolCallDelta: {
-                  index: tc.index ?? 0,
-                  id: tc.id,
-                  name: tc.function?.name,
-                  argumentsChunk: tc.function?.arguments,
-                },
-              };
-            }
-          }
-          if (json.usage) {
-            const cacheHit =
-              json.usage.prompt_cache_hit_tokens ??
-              json.usage.prompt_tokens_details?.cached_tokens;
-            yield {
-              type: 'usage',
-              usage: {
-                promptTokens: json.usage.prompt_tokens,
-                completionTokens: json.usage.completion_tokens,
-                cacheHitTokens: cacheHit,
-                cacheMissTokens: json.usage.prompt_cache_miss_tokens,
-              },
-            };
-          }
-        } catch {
-          // ignore keepalive chunks
-        }
+        const parsed = parseSseDataLine(rawLine);
+        for (const chunk of parsed.chunks) yield chunk;
+        if (parsed.done) return;
       }
     }
+
+    // Flush any trailing multi-byte bytes & residual SSE buffer on EOF
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      for (const rawLine of buffer.split(/\r?\n/)) {
+        const parsed = parseSseDataLine(rawLine);
+        for (const chunk of parsed.chunks) yield chunk;
+        if (parsed.done) return;
+      }
+    }
+
     yield { type: 'done' };
   } finally {
     reader.releaseLock();
