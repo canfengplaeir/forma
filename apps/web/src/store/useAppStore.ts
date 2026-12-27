@@ -320,11 +320,16 @@ export function useAppStore() {
       if (idx === -1) return;
       const now = new Date().toISOString();
       const newConvId = uid('conv');
-      const sliced = source.messages.slice(0, idx + 1).map((m, i) => ({
-        ...m,
-        id: `${newConvId}-m${i}`,
-        updatedAt: now,
-      }));
+      const idRemap: Array<[string, string]> = [];
+      const sliced = source.messages.slice(0, idx + 1).map((m, i) => {
+        const nextMsgId = `${newConvId}-m${i}`;
+        idRemap.push([m.id, nextMsgId]);
+        return {
+          ...m,
+          id: nextMsgId,
+          updatedAt: now,
+        };
+      });
       const forked: Conversation = {
         id: newConvId,
         title: `${source.title.replace(/（分支）$/, '')}（分支）`,
@@ -333,13 +338,29 @@ export function useAppStore() {
         createdAt: now,
         updatedAt: now,
       };
-      persistWorkspace((prev) => ({
-        ...prev,
-        conversations: { ...prev.conversations, [newConvId]: forked },
-      }));
+      persistWorkspace((prev) => {
+        const nextWidgetStates = { ...prev.widgetStates };
+        // Preserve interactive checklist/quiz/slider/habit states across forked branch
+        for (const [oldId, newId] of idRemap) {
+          const oldPrefix = `${oldId}:`;
+          for (const [wKey, wVal] of Object.entries(prev.widgetStates)) {
+            if (wKey.startsWith(oldPrefix)) {
+              nextWidgetStates[`${newId}:${wKey.slice(oldPrefix.length)}`] = {
+                ...wVal,
+                updatedAt: now,
+              };
+            }
+          }
+        }
+        return {
+          ...prev,
+          conversations: { ...prev.conversations, [newConvId]: forked },
+          widgetStates: nextWidgetStates,
+        };
+      });
       setActiveConversationId(newConvId);
       setActiveTab('chat');
-      pushToast('已从此节点分叉出新对话，可自由尝试新方向', 'success');
+      pushToast('已从此节点分叉出新对话（组件进度已完整继承）', 'success');
     },
     [persistWorkspace, pushToast, workspace.conversations],
   );

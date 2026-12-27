@@ -45,6 +45,7 @@ interface WorkspaceViewProps {
   onWidgetStateChange: (widgetId: string, state: WidgetState) => void;
   onUnpin: (pw: PinnedWidget) => void;
   onQuizMistake: (mistake: Omit<ErrorNote, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onQuizSubmit?: (score: number, total: number) => void;
   onFlashcardRate: (
     card: RawFlashcardItem,
     deck: string,
@@ -90,6 +91,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onWidgetStateChange,
   onUnpin,
   onQuizMistake,
+  onQuizSubmit,
   onFlashcardRate,
   onAddMemory,
   onDeleteMemory,
@@ -343,6 +345,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       onStateChange={onWidgetStateChange}
                       onPinToggle={() => onUnpin(pw)}
                       onQuizMistake={onQuizMistake}
+                      onQuizSubmit={onQuizSubmit}
                       onFlashcardRate={onFlashcardRate}
                       onAskFollowUp={onAskFollowUp}
                       pluginBridge={pluginBridge}

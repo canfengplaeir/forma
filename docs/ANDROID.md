@@ -32,8 +32,10 @@ Forma 在安卓端提供两种同样流畅的使用方式，数据通过自建�
    ```
 3. 打开 GitHub 仓库的 **Actions** 页面，等待 `Release (Windows + Android)` 自动完成：
    - **Windows**：输出 `.exe` / `.msi` 安装包
-   - **Android**：自动安装 SDK/NDK、执行 `scripts/patch-android-manifest.mjs` 写入 IPv6 HTTP / 相机 / 麦克风 / 通知 / 系统分享权限，输出可安装的 `.apk` 包
+   - **Android**：自动安装 SDK/NDK、执行 `scripts/patch-android-manifest.mjs` 写入定制自适应图标、递增 `versionCode` 与 IPv6 HTTP / 相机 / 通知 / 系统分享权限，使用 GitHub Secrets 中持久化的正式发布密钥库（`ANDROID_KEYSTORE_BASE64`）进行 **v1 + v2 + v3 签名并通过 `apksigner verify` 强制校验**，输出可覆盖升级的 `Forma-android-arm64.apk` 及 `.sha256` 校验文件。
 4. 在 GitHub **Releases** 页面直接下载 APK 安装到安卓手机即可。
+
+> **关于旧版本覆盖升级提示**：`v1.2.0` 起已启用永久固定的正式签名密钥库（SHA-256 指纹固定）与递增 `versionCode`。如果你此前装过 `v1.1.0` 及更早的临时 CI 签名版，**只需最后一次卸载旧版再装 `v1.2.0`**（卸载前请先导出备份或开启云同步）；从 `v1.2.0` 往后的每一个新版本都可以直接无损覆盖升级，不再出现签名冲突！
 
 ---
 

@@ -41,6 +41,7 @@ export interface WidgetActionCallbacks {
   onPinToggle?: (segment: WidgetSegment) => void;
   onOpenCanvas?: (segment: WidgetSegment) => void;
   onQuizMistake?: (mistake: Omit<ErrorNote, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onQuizSubmit?: (score: number, total: number) => void;
   onFlashcardRate?: (
     card: RawFlashcardItem,
     deck: string,

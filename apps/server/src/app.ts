@@ -26,12 +26,15 @@ export interface ServerOptions {
 const MIME_MAP: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.ttf': 'font/ttf',
@@ -67,7 +70,7 @@ export function createFormaServer(options: ServerOptions) {
     return c.json({
       status: 'ok',
       name: 'Forma Server',
-      version: '0.1.0',
+      version: '1.2.0',
       ipv6Ready: true,
       hasServerApiKey: Boolean(options.defaultApiKey),
       time: new Date().toISOString(),
@@ -266,11 +269,12 @@ export function createFormaServer(options: ServerOptions) {
     try {
       const body = (await c.req.json()) as {
         targetUrl?: string;
+        url?: string;
         method?: 'GET' | 'POST';
         headers?: Record<string, string>;
         body?: string;
       };
-      const targetUrl = body.targetUrl?.trim() || '';
+      const targetUrl = (body.targetUrl ?? body.url ?? '').trim();
       if (!/^https?:\/\//i.test(targetUrl)) {
         return c.text('Invalid targetUrl', 400);
       }
@@ -335,6 +339,7 @@ export function createFormaServer(options: ServerOptions) {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(payload),
+      signal: c.req.raw.signal,
     });
 
     if (!upstream.ok || !upstream.body) {
@@ -367,7 +372,10 @@ export function createFormaServer(options: ServerOptions) {
     app.get('*', async (c) => {
       const reqPath = c.req.path === '/' ? '/index.html' : c.req.path;
       const safePath = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '');
-      let fullPath = path.join(rootDir, safePath);
+      let fullPath = path.resolve(rootDir, safePath.replace(/^[/\\]+/, ''));
+      if (fullPath !== rootDir && !fullPath.startsWith(`${rootDir}${path.sep}`)) {
+        fullPath = path.join(rootDir, 'index.html');
+      }
 
       try {
         const stat = await fs.stat(fullPath);

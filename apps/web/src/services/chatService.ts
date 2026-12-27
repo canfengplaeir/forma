@@ -169,6 +169,7 @@ export async function* streamFormaChat(params: RunChatParams): AsyncIterable<Str
               completion_tokens?: number;
               prompt_cache_hit_tokens?: number;
               prompt_cache_miss_tokens?: number;
+              prompt_tokens_details?: { cached_tokens?: number };
             };
           };
           const delta = json.choices?.[0]?.delta;
@@ -188,12 +189,15 @@ export async function* streamFormaChat(params: RunChatParams): AsyncIterable<Str
             }
           }
           if (json.usage) {
+            const cacheHit =
+              json.usage.prompt_cache_hit_tokens ??
+              json.usage.prompt_tokens_details?.cached_tokens;
             yield {
               type: 'usage',
               usage: {
                 promptTokens: json.usage.prompt_tokens,
                 completionTokens: json.usage.completion_tokens,
-                cacheHitTokens: json.usage.prompt_cache_hit_tokens,
+                cacheHitTokens: cacheHit,
                 cacheMissTokens: json.usage.prompt_cache_miss_tokens,
               },
             };

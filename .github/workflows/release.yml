@@ -61,23 +61,90 @@ jobs:
           npm run android:init --workspace=@forma/desktop -- --ci
           node scripts/patch-android-manifest.mjs
           npm run build:android --workspace=@forma/desktop -- --apk --target aarch64
-      - name: Sign Android APK for direct sideload installation
+      - name: Sign & Verify Android APK (Persistent Release Keystore + v1/v2/v3)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           mkdir -p release-apks
           BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
-          keytool -genkeypair -v -keystore /tmp/forma-ci.keystore -alias forma \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass forma123 -keypass forma123 \
-            -dname "CN=Forma,OU=OpenSource,O=Forma,L=Cloud,S=Cloud,C=CN"
-          APK_SRC=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          "$BUILD_TOOLS/zipalign" -v -p 4 "$APK_SRC" /tmp/forma-aligned.apk
-          "$BUILD_TOOLS/apksigner" sign --ks /tmp/forma-ci.keystore --ks-key-alias forma \
-            --ks-pass pass:forma123 --key-pass pass:forma123 \
-            --out release-apks/Forma-android-arm64.apk /tmp/forma-aligned.apk
+          echo "Using build-tools: $BUILD_TOOLS"
+
+          KEYSTORE_PATH="/tmp/forma-release.keystore"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "Decoding persistent release keystore from GitHub Secrets..."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            KS_PASS="${ANDROID_KEYSTORE_PASSWORD:?ANDROID_KEYSTORE_PASSWORD secret is required}"
+            KS_ALIAS="${ANDROID_KEY_ALIAS:-forma-release}"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$KS_PASS}"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — falling back to ephemeral CI keystore (in-place upgrades on Android require configuring persistent signing secrets)."
+            KS_PASS="forma123"
+            KS_ALIAS="forma"
+            KEY_PASS="forma123"
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -storetype PKCS12 -alias "$KS_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=Forma,OU=OpenSource,O=Forma,L=Cloud,S=Cloud,C=CN"
+          fi
+
+          # Deterministically pick the arm64 release APK (never pick debug or wrong ABI)
+          APK_DIR="apps/desktop/src-tauri/gen/android/app/build/outputs/apk"
+          echo "Built APKs:"
+          find "$APK_DIR" -name "*.apk" -ls
+          APK_SRC=$(find "$APK_DIR" -name "*arm64*release*unsigned*.apk" | head -n 1 || true)
+          if [ -z "$APK_SRC" ]; then
+            APK_SRC=$(find "$APK_DIR" -name "*arm64*release*.apk" | head -n 1 || true)
+          fi
+          if [ -z "$APK_SRC" ]; then
+            APK_SRC=$(find "$APK_DIR" -name "*release*.apk" | head -n 1 || true)
+          fi
+          if [ -z "$APK_SRC" ]; then
+            echo "::error::No release APK found under $APK_DIR"
+            exit 1
+          fi
+          echo "Selected release APK: $APK_SRC"
+
+          # Strip any stale META-INF signature entries before clean alignment + signing
+          cp "$APK_SRC" /tmp/forma-unsigned.apk
+          zip -d /tmp/forma-unsigned.apk "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" "META-INF/*.EC" "META-INF/*.MF" >/dev/null 2>&1 || true
+
+          # Align native libraries & resources cleanly (Android 11-15+ compatible)
+          if "$BUILD_TOOLS/zipalign" -f -P 16 -v 4 /tmp/forma-unsigned.apk /tmp/forma-aligned.apk >/dev/null 2>&1; then
+            echo "Aligned APK with 16KB native page alignment (-P 16)."
+          else
+            "$BUILD_TOOLS/zipalign" -f -p -v 4 /tmp/forma-unsigned.apk /tmp/forma-aligned.apk >/dev/null
+            echo "Aligned APK with 4KB page alignment (-p 4)."
+          fi
+
+          # Sign with v1 (JAR) + v2 (APK Signature Scheme v2) + v3 (Key Rotation / Android 9-15+)
+          OUT_APK="release-apks/Forma-android-arm64.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-key-alias "$KS_ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KEY_PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$OUT_APK" \
+            /tmp/forma-aligned.apk
+
+          # Mandatory verification gate — fail CI if signature is invalid or incomplete
+          echo "Verifying APK signature and printing certificate fingerprint..."
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK"
+          sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+          cat "${OUT_APK}.sha256"
+          rm -f "$KEYSTORE_PATH" /tmp/forma-unsigned.apk /tmp/forma-aligned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: forma-android-apk
-          path: release-apks/Forma-android-arm64.apk
+          path: |
+            release-apks/Forma-android-arm64.apk
+            release-apks/Forma-android-arm64.apk.sha256
 
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -95,3 +162,4 @@ jobs:
             artifacts/forma-windows-installer/**/*.exe
             artifacts/forma-windows-installer/**/*.msi
             artifacts/forma-android-apk/*.apk
+            artifacts/forma-android-apk/*.sha256

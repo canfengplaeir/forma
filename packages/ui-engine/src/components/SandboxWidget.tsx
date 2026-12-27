@@ -32,9 +32,23 @@ function buildSandboxedDocument(
   initialState?: Record<string, unknown>,
   pluginSettings?: Record<string, string | number | boolean>,
 ): string {
+  // Inherit live Studio Theme CSS variables (Alabaster / Nordic / Matcha / Amber / Cobalt / Plugin themes)
+  let hostSurface = isDark ? '#14161d' : '#ffffff';
+  let hostBg = isDark ? '#1c1f28' : '#f7f6f2';
+  let hostAccent = isDark ? '#38bdf8' : '#2563eb';
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const cs = getComputedStyle(document.documentElement);
+    const s = cs.getPropertyValue('--forma-surface').trim();
+    const b = cs.getPropertyValue('--forma-bg').trim();
+    const a = cs.getPropertyValue('--forma-accent').trim();
+    if (s) hostSurface = s;
+    if (b) hostBg = b;
+    if (a) hostAccent = a;
+  }
+
   const themeVars = isDark
-    ? `:root { --bg: #14161d; --surface: #1c1f28; --fg: #f4f4f5; --muted: #9ca3af; --border: rgba(255,255,255,0.1); --accent: #38bdf8; color-scheme: dark; }`
-    : `:root { --bg: #ffffff; --surface: #f7f6f2; --fg: #18181b; --muted: #71717a; --border: rgba(15,23,42,0.09); --accent: #2563eb; color-scheme: light; }`;
+    ? `:root { --bg: ${hostSurface}; --surface: ${hostBg}; --fg: #f4f4f5; --muted: #9ca3af; --border: rgba(255,255,255,0.1); --accent: ${hostAccent}; color-scheme: dark; }`
+    : `:root { --bg: ${hostSurface}; --surface: ${hostBg}; --fg: #18181b; --muted: #71717a; --border: rgba(15,23,42,0.09); --accent: ${hostAccent}; color-scheme: light; }`;
 
   const safeStateJson = JSON.stringify(initialState ?? {}).replace(/<\/script>/gi, '<\\/script>');
   const safeSettingsJson = JSON.stringify(pluginSettings ?? {}).replace(/<\/script>/gi, '<\\/script>');

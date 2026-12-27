@@ -13,6 +13,7 @@ interface Props {
   onPinToggle?: () => void;
   onStateChange?: (state: QuizWidgetState) => void;
   onQuizMistake?: (mistake: Omit<ErrorNote, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onQuizSubmit?: (score: number, total: number) => void;
   onAskFollowUp?: (prompt: string) => void;
 }
 
@@ -25,6 +26,7 @@ export const QuizWidget: React.FC<Props> = ({
   onPinToggle,
   onStateChange,
   onQuizMistake,
+  onQuizSubmit,
   onAskFollowUp,
 }) => {
   const questions = Array.isArray(data.questions)
@@ -89,6 +91,7 @@ export const QuizWidget: React.FC<Props> = ({
       total: questions.length,
       updatedAt: new Date().toISOString(),
     });
+    onQuizSubmit?.(score, questions.length);
   };
 
   const handleReset = () => {

@@ -92,6 +92,7 @@ interface ChatViewProps {
   onWidgetStateChange: (widgetId: string, state: WidgetState) => void;
   onPinToggle: (segment: WidgetSegment, convId: string, msgId: string) => void;
   onQuizMistake: (mistake: Omit<ErrorNote, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onQuizSubmit?: (score: number, total: number) => void;
   onFlashcardRate: (
     card: RawFlashcardItem,
     deck: string,
@@ -374,6 +375,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onWidgetStateChange,
   onPinToggle,
   onQuizMistake,
+  onQuizSubmit,
   onFlashcardRate,
   onFlashcardsSaveAll,
   onQuickSaveFlashcard,
@@ -407,6 +409,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     text: string;
     x: number;
     y: number;
+    below: boolean;
   } | null>(null);
 
   const [canvasWidget, setCanvasWidget] = useState<{
@@ -472,10 +475,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
         setSelectionBar(null);
         return;
       }
+      const placeBelow = rect.top < 96;
       setSelectionBar({
         text,
         x: Math.max(120, Math.min(window.innerWidth - 120, rect.left + rect.width / 2)),
-        y: Math.max(52, rect.top - 10),
+        y: placeBelow ? Math.min(window.innerHeight - 64, rect.bottom + 10) : rect.top - 10,
+        below: placeBelow,
       });
     };
     document.addEventListener('mouseup', onSelectionChange);
@@ -770,7 +775,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 transition={{ duration: 0.14 }}
                 style={{ left: selectionBar.x, top: selectionBar.y }}
                 onMouseDown={(e) => e.preventDefault()}
-                className="fixed z-[92] -translate-x-1/2 -translate-y-full flex items-center gap-0.5 rounded-full border border-black/[0.1] dark:border-white/[0.14] bg-zinc-900/95 dark:bg-[#1E212B]/96 px-1.5 py-1 text-[11.5px] font-medium text-white shadow-xl backdrop-blur-xl"
+                className={`fixed z-[92] -translate-x-1/2 ${
+                  selectionBar.below ? '' : '-translate-y-full'
+                } flex items-center gap-0.5 rounded-full border border-black/[0.1] dark:border-white/[0.14] bg-zinc-900/95 dark:bg-[#1E212B]/96 px-1.5 py-1 text-[11.5px] font-medium text-white shadow-xl backdrop-blur-xl`}
               >
                 <button
                   type="button"
@@ -1170,6 +1177,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               setCanvasWidget({ segment: seg, messageId: msg.id })
                             }
                             onQuizMistake={onQuizMistake}
+                            onQuizSubmit={onQuizSubmit}
                             onFlashcardRate={onFlashcardRate}
                             onFlashcardsSaveAll={onFlashcardsSaveAll}
                             onPomodoroComplete={onPomodoroComplete}
@@ -2002,6 +2010,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   conversation && onPinToggle(seg, conversation.id, canvasWidget.messageId)
                 }
                 onQuizMistake={onQuizMistake}
+                onQuizSubmit={onQuizSubmit}
                 onFlashcardRate={onFlashcardRate}
                 onFlashcardsSaveAll={onFlashcardsSaveAll}
                 onPomodoroComplete={onPomodoroComplete}

@@ -20,8 +20,37 @@ export interface WidgetSegment {
 
 export type ParsedSegment = MarkdownSegment | WidgetSegment;
 
-const FENCE_OPEN_RE = /^```iui:([a-zA-Z0-9_-]+)(?:\s+title="([^"]*)")?\s*$/;
-const FENCE_CLOSE_RE = /^```\s*$/;
+const FENCE_OPEN_RE = /^\s*(`{3,})iui:([a-zA-Z0-9_-]+)(?:\s+title="([^"]*)")?\s*$/;
+
+function stripInteriorTrailingCommas(json: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < json.length; i++) {
+    const ch = json[i];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < json.length && /\s/.test(json[j])) j++;
+      if (json[j] === '}' || json[j] === ']') {
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
 
 /**
  * Best-effort JSON repair for partially streamed JSON blocks so Intelligent UI
@@ -86,7 +115,7 @@ export function repairPartialJson(input: string): string {
     out += stack.pop();
   }
 
-  return out;
+  return stripInteriorTrailingCommas(out);
 }
 
 function parseWidgetPayload(
@@ -182,13 +211,14 @@ export function parseIntelligentContent(content: string, messageId = 'msg'): Par
 
   let markdownBuf: string[] = [];
   let inWidget = false;
+  let widgetFence = '```';
   let widgetType: WidgetType = 'checklist';
   let widgetTitle: string | undefined;
   let widgetBuf: string[] = [];
   let widgetCounter = 0;
 
   // Track nested regular markdown code fences inside normal markdown text
-  let inRegularCodeFence = false;
+  let regularCodeFence: string | null = null;
 
   const flushMarkdown = () => {
     const text = markdownBuf.join('\n');
@@ -202,26 +232,32 @@ export function parseIntelligentContent(content: string, messageId = 'msg'): Par
     const line = lines[i];
 
     if (!inWidget) {
-      if (!inRegularCodeFence) {
+      if (!regularCodeFence) {
         const match = line.match(FENCE_OPEN_RE);
         if (match) {
           flushMarkdown();
           inWidget = true;
-          widgetType = match[1] as WidgetType;
-          widgetTitle = match[2];
+          widgetFence = match[1];
+          widgetType = match[2] as WidgetType;
+          widgetTitle = match[3];
           widgetBuf = [];
           continue;
         }
-        if (/^```/.test(line)) {
-          inRegularCodeFence = true;
+        const regOpen = line.match(/^\s*(`{3,})/);
+        if (regOpen) {
+          regularCodeFence = regOpen[1];
         }
-      } else if (FENCE_CLOSE_RE.test(line)) {
-        inRegularCodeFence = false;
+      } else {
+        const regClose = line.match(/^\s*(`{3,})\s*$/);
+        if (regClose && regClose[1].length >= regularCodeFence.length) {
+          regularCodeFence = null;
+        }
       }
 
       markdownBuf.push(line);
     } else {
-      if (FENCE_CLOSE_RE.test(line)) {
+      const widgetClose = line.match(/^\s*(`{3,})\s*$/);
+      if (widgetClose && widgetClose[1].length >= widgetFence.length) {
         const raw = widgetBuf.join('\n');
         const id = `${messageId}:w${widgetCounter++}`;
         const parsed = parseWidgetPayload(widgetType, raw, widgetTitle, true);
@@ -236,6 +272,7 @@ export function parseIntelligentContent(content: string, messageId = 'msg'): Par
           errorMessage: parsed.errorMessage,
         });
         inWidget = false;
+        widgetFence = '```';
         widgetBuf = [];
         widgetTitle = undefined;
       } else {

@@ -4,6 +4,13 @@ All notable releases of **Forma** (Open-Source Intelligent UI Personal Assistant
 
 ---
 
+## [1.2.0] — Permanent Android Release Signing & Deep Bug-Fix Sweep
+- **Permanent Android APK Release Signing (Fixes Upgrade Signature Conflicts)**: Configured a persistent 25-year RSA-2048 PKCS12 release keystore stored securely in GitHub Actions Secrets (`ANDROID_KEYSTORE_BASE64`), deterministic `arm64` release APK selection, stale `META-INF` cleanup, Android 11–15+ page alignment (`zipalign -P 16` / `-p 4`), full **v1 + v2 + v3 signing**, mandatory **`apksigner verify --verbose --print-certs`** CI gate, `.sha256` checksum publishing, and strictly monotonic `versionCode` patching in `tauri.properties` — enabling seamless in-place APK upgrades on Android without losing user data. Also upgraded local `scripts/build-android.ps1` with persistent signing.
+- **Fixed Declarative Plugin Server Proxy Contract**: Fixed `url` vs `targetUrl` field mismatch between `agentTools.ts` and `apps/server` `/api/plugin/fetch`.
+- **Fixed Self-Hosted PDF.js Worker Loading & Stream Cancellation**: Added `.mjs`, `.wasm`, and `.webp` MIME types + strict static path containment in `apps/server`, and forwarded `c.req.raw.signal` in `/api/chat` so Stop Generation cancels upstream DeepSeek requests cleanly.
+- **Hardened Streaming Widget Parser**: Added interior trailing-comma JSON repair plus indented and 4-backtick (` ````iui:... `) fence support for complex sandboxes.
+- **Fixed Study Heatmap, Fork State, Mobile Selection Bar & Sandbox Theming**: Quiz submissions now properly credit the Study Activity Heatmap; conversation forking now preserves all interactive widget states; floating text-selection bar flips below near the top edge so it never clips; sandboxed widgets & plugins now dynamically inherit active Studio Theme CSS colors.
+
 ## [1.1.0] — Calm Clarity UI Redesign & General-Purpose Chat Upgrade
 - **Plan B Minimalist Navigation (Chat-First)**: Removed mobile bottom tab dock for full-height distraction-free chat; promoted **工作台 / 学习库 / 插件与 MCP** to quiet sidebar utility links and tucked **设置 / 同步 / 主题** into a clean sidebar footer, with 1-click `← 返回对话` navigation.
 - **Level-1 Clean Composer, Level-2 Progressive Menus**: Distilled the 11-control composer bar down to 3 calm primary elements (`+` attach/prompt/knowledge menu, unified `Model & Mode` capsule popover, and Send), plus a serene time-of-day greeting welcome screen and clean `···` menus for conversation & message actions.

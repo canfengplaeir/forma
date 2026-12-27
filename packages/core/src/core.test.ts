@@ -683,4 +683,24 @@ describe('Studio Themes & Study Analytics (v0.4.0)', () => {
     expect(Array.isArray(apiMsgs[2].content)).toBe(true);
     expect(Array.isArray(apiMsgs[3].content)).toBe(true);
   });
+
+  it('repairs interior trailing commas and parses 4-backtick indented iui fences (v1.2.0)', () => {
+    const messy = [
+      '  ````iui:checklist',
+      '  {',
+      '    "title": "修 Bug 清单",',
+      '    "items": [',
+      '      { "id": "1", "text": "修复安卓签名", },',
+      '    ],',
+      '  }',
+      '  ````',
+    ].join('\n');
+    const segs = parseIntelligentContent(messy, 'm-v12');
+    expect(segs).toHaveLength(1);
+    expect(segs[0].kind).toBe('widget');
+    if (segs[0].kind === 'widget') {
+      expect(segs[0].status).toBe('complete');
+      expect(segs[0].widgetType).toBe('checklist');
+    }
+  });
 });

@@ -303,7 +303,7 @@ export async function runDeclarativePluginTool(
         method: 'POST',
         headers: proxyHeaders,
         body: JSON.stringify({
-          url: reqUrl,
+          targetUrl: reqUrl,
           method,
           headers,
           body: typeof init.body === 'string' ? init.body : undefined,

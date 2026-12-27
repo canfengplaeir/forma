@@ -123,6 +123,7 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
   onPinToggle,
   onOpenCanvas,
   onQuizMistake,
+  onQuizSubmit,
   onFlashcardRate,
   onFlashcardsSaveAll,
   onPomodoroComplete,
@@ -180,6 +181,7 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
           onPinToggle={handlePin}
           onStateChange={(st) => onStateChange?.(segment.id, st)}
           onQuizMistake={onQuizMistake}
+          onQuizSubmit={onQuizSubmit}
           onAskFollowUp={onAskFollowUp}
         />,
       );
@@ -359,6 +361,7 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
             onPinToggle={onPinToggle}
             onOpenCanvas={onOpenCanvas}
             onQuizMistake={onQuizMistake}
+            onQuizSubmit={onQuizSubmit}
             onFlashcardRate={onFlashcardRate}
             onFlashcardsSaveAll={onFlashcardsSaveAll}
             onAskFollowUp={onAskFollowUp}
@@ -434,6 +437,7 @@ export const IntelligentRenderer: React.FC<IntelligentRendererProps> = ({
   onPinToggle,
   onOpenCanvas,
   onQuizMistake,
+  onQuizSubmit,
   onFlashcardRate,
   onFlashcardsSaveAll,
   onPomodoroComplete,
@@ -463,6 +467,7 @@ export const IntelligentRenderer: React.FC<IntelligentRendererProps> = ({
               onPinToggle={onPinToggle}
               onOpenCanvas={onOpenCanvas}
               onQuizMistake={onQuizMistake}
+              onQuizSubmit={onQuizSubmit}
               onFlashcardRate={onFlashcardRate}
               onFlashcardsSaveAll={onFlashcardsSaveAll}
               onPomodoroComplete={onPomodoroComplete}

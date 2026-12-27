@@ -12,10 +12,43 @@ import { renderFormaPng } from './generate-icons.mjs';
  * 5. Android `ACTION_SEND` (`text/plain`) intent filter so text/links can be shared into Forma
  */
 const mainDir = path.resolve('apps/desktop/src-tauri/gen/android/app/src/main');
+const appDir = path.resolve('apps/desktop/src-tauri/gen/android/app');
 const manifestPath = path.join(mainDir, 'AndroidManifest.xml');
 const resDir = path.join(mainDir, 'res');
 const xmlDir = path.join(resDir, 'xml');
 const netSecPath = path.join(xmlDir, 'network_security_config.xml');
+
+async function patchAndroidVersionProperties() {
+  try {
+    const pkgRaw = await fs.readFile(path.resolve('package.json'), 'utf-8');
+    const pkg = JSON.parse(pkgRaw);
+    const versionName = (pkg.version || '1.0.0').trim();
+    const [maj = 1, min = 0, pat = 0] = versionName
+      .split(/[.+-]/)
+      .slice(0, 3)
+      .map((n) => Number.parseInt(n, 10) || 0);
+    // Strictly monotonic versionCode for seamless in-place Android upgrades (e.g. 1.2.0 -> 10200)
+    const versionCode = Math.max(1, maj * 10000 + min * 100 + pat);
+
+    const propsPath = path.join(appDir, 'tauri.properties');
+    let content = '';
+    try {
+      content = await fs.readFile(propsPath, 'utf-8');
+    } catch {
+      // File may not exist yet; create cleanly
+    }
+
+    const lines = content
+      .split(/\r?\n/)
+      .filter((l) => l.trim() && !l.startsWith('tauri.android.versionCode=') && !l.startsWith('tauri.android.versionName='));
+    lines.push(`tauri.android.versionCode=${versionCode}`);
+    lines.push(`tauri.android.versionName=${versionName}`);
+    await fs.writeFile(propsPath, `${lines.join('\n')}\n`, 'utf-8');
+    console.log(`[Forma Android] Synced versionName=${versionName}, versionCode=${versionCode} in tauri.properties.`);
+  } catch (err) {
+    console.warn('[Forma Android] Skipping tauri.properties version sync:', err instanceof Error ? err.message : err);
+  }
+}
 
 const NETWORK_SECURITY_XML = `<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
@@ -145,6 +178,7 @@ try {
   await fs.writeFile(netSecPath, NETWORK_SECURITY_XML, 'utf-8');
   await fs.writeFile(manifestPath, xml, 'utf-8');
   await writeAndroidIcons();
+  await patchAndroidVersionProperties();
 
   console.log(
     '[Forma Android] Patched AndroidManifest.xml, network_security_config.xml, and replaced ALL Android adaptive/mipmap launcher icons with Forma sculptural icon.',

@@ -959,6 +959,7 @@ export const App: React.FC = () => {
                   onWidgetStateChange={store.updateWidgetState}
                   onPinToggle={store.togglePinWidget}
                   onQuizMistake={store.recordQuizMistake}
+                  onQuizSubmit={() => store.recordStudyActivity('quiz', 1)}
                   onFlashcardRate={store.rateWidgetFlashcard}
                   onFlashcardsSaveAll={store.saveAllWidgetFlashcards}
                   onQuickSaveFlashcard={(front, back, deck) =>
@@ -1021,6 +1022,7 @@ export const App: React.FC = () => {
                     )
                   }
                   onQuizMistake={store.recordQuizMistake}
+                  onQuizSubmit={() => store.recordStudyActivity('quiz', 1)}
                   onFlashcardRate={store.rateWidgetFlashcard}
                   onAddMemory={store.addMemory}
                   onDeleteMemory={store.deleteMemory}
