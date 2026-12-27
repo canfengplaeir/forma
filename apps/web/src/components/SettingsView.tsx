@@ -155,15 +155,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         }),
       });
       if (res.ok) {
-        setApiTestMsg({ ok: true, text: `连通成功！模型 ${settings.provider.model} 响应正常。` });
+        setApiTestMsg({ ok: true, text: `连接正常，模型 ${settings.provider.model} 可用。` });
+      } else if (res.status === 401 || res.status === 403) {
+        setApiTestMsg({ ok: false, text: `鉴权失败 (${res.status})：请检查 API Key 是否正确或账户余额是否充足。` });
+      } else if (res.status === 404) {
+        setApiTestMsg({ ok: false, text: `接口或模型不存在 (404)：请检查 Base URL 与模型名称。` });
       } else {
         const txt = await res.text().catch(() => res.statusText);
         setApiTestMsg({ ok: false, text: `HTTP ${res.status}: ${txt.slice(0, 140)}` });
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
       setApiTestMsg({
         ok: false,
-        text: `请求失败：${err instanceof Error ? err.message : String(err)}`,
+        text: /fetch/i.test(msg)
+          ? '无法连接接口，请检查网络、代理设置或 Base URL 是否可访问。'
+          : `请求失败：${msg}`,
       });
     } finally {
       setApiTesting(false);
@@ -238,16 +245,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* SECTION: MODEL */}
         {section === 'model' && (
           <motion.section
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-4 shadow-xs"
+            className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5 space-y-4"
           >
             <div>
               <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
-                DeepSeek V4 / V4.1 与通用 OpenAI 兼容模型
+                模型与 API 接口
               </h2>
               <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                静态系统提示词前缀固定在消息顶部，最大化命中 DeepSeek 自动上下文缓存（省约 98% 输入费）。
+                支持 DeepSeek 官方及任意 OpenAI 兼容服务（Ollama、硅基流动、OpenRouter 等）。
               </p>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {PROVIDER_PRESETS.map((preset) => (
@@ -524,18 +531,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className="space-y-4"
           >
             {/* Auto-Sync Control */}
-            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-3.5 shadow-xs">
+            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-sky-400">
-                    <Zap className="h-4 w-4" />
-                  </span>
+                <div className="flex items-center gap-2">
+                  <Zap className="h-4 w-4 text-zinc-500" />
                   <div>
                     <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
-                      无感自动跨端同步
+                      自动同步
                     </h2>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                      本地编辑后防抖静默推送，切回窗口自动拉取，Windows ↔ Android 时刻一致。
+                      编辑后自动静默同步，切回窗口自动拉取最新数据。
                     </p>
                   </div>
                 </div>
@@ -1187,17 +1192,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* SECTION: GENERAL */}
         {section === 'general' && (
           <motion.section
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-5 shadow-xs"
+            className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5 space-y-5"
           >
             {/* Global Custom Instructions (like ChatGPT Custom Instructions) */}
             <div>
               <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
-                自定义全局指令（Custom Instructions）
+                自定义全局指令
               </h2>
               <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                类似 ChatGPT 自定义指令，用于设定你偏好的语言风格、职业背景或输出格式（在智能与纯净模式均生效，且不破坏 DeepSeek 前缀缓存）。
+                设定你希望 AI 默认遵守的表达风格、语言习惯或输出偏好。
               </p>
               <textarea
                 rows={3}

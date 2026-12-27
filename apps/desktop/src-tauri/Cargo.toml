@@ -1,6 +1,6 @@
 [package]
 name = "forma-native"
-version = "1.2.0"
+version = "1.3.0"
 description = "Forma — Cross-platform Intelligent UI Assistant & Learning Studio (Windows & Android)"
 edition = "2021"
 

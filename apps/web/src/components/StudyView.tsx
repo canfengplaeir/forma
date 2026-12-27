@@ -49,6 +49,7 @@ interface StudyViewProps {
   onDeleteFlashcard?: (cardId: string) => void;
   onImportAnki?: (rawText: string, defaultDeck?: string) => void;
   onToggleErrorMastered: (id: string) => void;
+  onDeleteErrorNote?: (id: string) => void;
   onAskExplainMistake: (prompt: string) => void;
   onAddKnowledgeDoc: (doc: Omit<KnowledgeDoc, 'id' | 'charCount' | 'createdAt' | 'updatedAt'>) => void;
   onDeleteKnowledgeDoc: (id: string) => void;
@@ -92,6 +93,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
   onDeleteFlashcard,
   onImportAnki,
   onToggleErrorMastered,
+  onDeleteErrorNote,
   onAskExplainMistake,
   onAddKnowledgeDoc,
   onDeleteKnowledgeDoc,
@@ -99,6 +101,8 @@ export const StudyView: React.FC<StudyViewProps> = ({
   const [subTab, setSubTab] = useState<StudySubTab>('review');
   const [selectedDeck, setSelectedDeck] = useState<string>('ALL');
   const [showCardForm, setShowCardForm] = useState(false);
+  const [practiceAhead, setPracticeAhead] = useState(false);
+  const [practiceIdx, setPracticeIdx] = useState(0);
   const [showLibrary, setShowLibrary] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState('');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
@@ -148,7 +152,20 @@ export const StudyView: React.FC<StudyViewProps> = ({
   const dueCards = filteredCards
     .filter((c) => isCardDue(c))
     .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
-  const currentCard = dueCards[0];
+  const reviewQueue = practiceAhead && dueCards.length === 0 ? filteredCards : dueCards;
+  const currentCard =
+    practiceAhead && dueCards.length === 0
+      ? reviewQueue[practiceIdx % Math.max(1, reviewQueue.length)]
+      : reviewQueue[0];
+
+  const handleRateCurrent = (rating: FsrsRating) => {
+    if (!currentCard) return;
+    onRateCard(currentCard.id, rating);
+    setFlipped(false);
+    if (practiceAhead && dueCards.length === 0) {
+      setPracticeIdx((i) => i + 1);
+    }
+  };
 
   // Anki-style keyboard shortcuts: Space to flip, 1-4 to rate
   useEffect(() => {
@@ -163,13 +180,12 @@ export const StudyView: React.FC<StudyViewProps> = ({
         setFlipped((f) => !f);
       } else if (['1', '2', '3', '4'].includes(e.key)) {
         e.preventDefault();
-        onRateCard(currentCard.id, Number(e.key) as FsrsRating);
-        setFlipped(false);
+        handleRateCurrent(Number(e.key) as FsrsRating);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentCard, onRateCard, subTab]);
+  }, [currentCard, dueCards.length, onRateCard, practiceAhead, subTab]);
 
   const activeErrors = errorNotes
     .filter((e) => !e.deletedAt)
@@ -229,10 +245,10 @@ export const StudyView: React.FC<StudyViewProps> = ({
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
-              学习与复习中心
+              学习库
             </h1>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              FSRS 间隔重复闪卡、自动错题本，以及支持 PDF/笔记的本地 BM25 学习知识库。
+              闪卡间隔复习、错题整理与本地文档资料库。
             </p>
           </div>
 
@@ -295,12 +311,12 @@ export const StudyView: React.FC<StudyViewProps> = ({
           ].map((stat) => (
             <div
               key={stat.label}
-              className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] px-4 py-3 shadow-xs"
+              className="rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] px-4 py-3"
             >
               <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                 {stat.label}
               </div>
-              <div className="mt-1 font-mono text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
+              <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
                 {stat.value}
               </div>
               <div className="text-[10.5px] text-zinc-400">{stat.hint}</div>
@@ -310,16 +326,16 @@ export const StudyView: React.FC<StudyViewProps> = ({
 
         {/* 12-Week Study Contribution Heatmap & Weak-Topic Radar */}
         <div className="grid gap-4 lg:grid-cols-12">
-          <section className="lg:col-span-7 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] p-4 shadow-xs">
+          <section className="lg:col-span-7 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Flame className="h-4 w-4 text-emerald-500" />
+                <Flame className="h-4 w-4 text-zinc-500" />
                 <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  12 周学习热力图（跨端同步）
+                  12 周学习记录
                 </h2>
               </div>
               <span className="font-mono text-[11px] text-zinc-400">
-                累计 {heatmap.totalActions} 次学习互动
+                累计 {heatmap.totalActions} 次
               </span>
             </div>
             <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
@@ -345,15 +361,15 @@ export const StudyView: React.FC<StudyViewProps> = ({
             </div>
           </section>
 
-          <section className="lg:col-span-5 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] p-4 shadow-xs flex flex-col justify-between">
+          <section className="lg:col-span-5 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4 flex flex-col justify-between">
             <div className="flex items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2">
-                <Target className="h-4 w-4 text-rose-500" />
+                <Target className="h-4 w-4 text-zinc-500" />
                 <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  薄弱考点雷达
+                  高频错题主题
                 </h2>
               </div>
-              <span className="text-[10.5px] text-zinc-400">按未掌握错题聚类</span>
+              <span className="text-[10.5px] text-zinc-400">按未掌握聚类</span>
             </div>
             {weakTopics.length === 0 ? (
               <p className="py-4 text-center text-xs text-zinc-400">
@@ -396,19 +412,17 @@ export const StudyView: React.FC<StudyViewProps> = ({
         {subTab === 'review' ? (
           <div className="space-y-8">
             {/* FSRS Flashcards Review */}
-            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 shadow-xs">
+            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-black/[0.05] dark:bg-white/[0.07] text-zinc-700 dark:text-zinc-200">
-                    <GraduationCap className="h-4 w-4" />
-                  </span>
+                <div className="flex items-center gap-2">
+                  <GraduationCap className="h-4 w-4 text-zinc-500" />
                   <div>
                     <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                      FSRS 间隔重复复习
+                      闪卡复习
                     </h2>
                     <span className="hidden sm:inline-flex items-center gap-1 text-[10.5px] text-zinc-400">
                       <Keyboard className="h-3 w-3" />
-                      空格翻转 · 数字键 1~4 极速评分
+                      空格翻转 · 数字键 1~4 评分
                     </span>
                   </div>
                 </div>
@@ -624,11 +638,9 @@ export const StudyView: React.FC<StudyViewProps> = ({
                         onDragEnd={(_e, info) => {
                           setSwipeHint(null);
                           if (info.offset.x > 85) {
-                            onRateCard(currentCard.id, 3);
-                            setFlipped(false);
+                            handleRateCurrent(3);
                           } else if (info.offset.x < -85) {
-                            onRateCard(currentCard.id, 1);
-                            setFlipped(false);
+                            handleRateCurrent(1);
                           }
                           setTimeout(() => {
                             draggedRef.current = false;
@@ -712,10 +724,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
                         key={r.rating}
                         type="button"
                         whileTap={{ scale: 0.95 }}
-                        onClick={() => {
-                          onRateCard(currentCard.id, r.rating);
-                          setFlipped(false);
-                        }}
+                        onClick={() => handleRateCurrent(r.rating)}
                         className={`flex flex-col items-center rounded-xl border py-2.5 px-3 transition-colors cursor-pointer ${r.style}`}
                       >
                         <span className="text-sm font-semibold">{r.label}</span>
@@ -725,12 +734,38 @@ export const StudyView: React.FC<StudyViewProps> = ({
                       </motion.button>
                     ))}
                   </div>
+                  {practiceAhead && dueCards.length === 0 && (
+                    <div className="flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setPracticeAhead(false)}
+                        className="text-xs text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                      >
+                        退出提前练习模式
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
-                <div className="rounded-xl bg-[#FAFAF8] dark:bg-white/[0.025] p-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
-                  {activeCards.length === 0
-                    ? '还没有记忆卡片。在对话中让 AI 生成闪卡、手动新建，或点击「导入 Anki」批量导入。'
-                    : '今天所有到期的记忆卡片都已复习完成！'}
+                <div className="rounded-xl bg-[var(--forma-surface-2)] p-8 text-center text-sm text-zinc-500 dark:text-zinc-400 space-y-3">
+                  <p>
+                    {activeCards.length === 0
+                      ? '还没有记忆卡片。在对话中让 AI 生成闪卡、划词存闪卡，或导入 Anki 表格。'
+                      : '今天到期的闪卡已全部复习完成。'}
+                  </p>
+                  {filteredCards.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPracticeIdx(0);
+                        setFlipped(false);
+                        setPracticeAhead(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-[var(--forma-surface)] px-3.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                    >
+                      提前练习全部 {filteredCards.length} 张卡片
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -877,16 +912,14 @@ export const StudyView: React.FC<StudyViewProps> = ({
             </section>
 
             {/* Error Notebook */}
-            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 shadow-xs">
+            <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5">
               <div className="mb-4 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                    <BookOpen className="h-4 w-4" />
-                  </span>
-                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">自动错题本</h2>
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 text-zinc-500" />
+                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">错题本</h2>
                 </div>
                 <span className="font-mono text-xs tabular-nums text-zinc-500">
-                  待攻克 {activeErrors.filter((e) => !e.mastered).length} / 总计 {activeErrors.length}
+                  待攻克 {activeErrors.filter((e) => !e.mastered).length} / {activeErrors.length}
                 </span>
               </div>
 
@@ -935,6 +968,16 @@ export const StudyView: React.FC<StudyViewProps> = ({
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             {err.mastered ? '已掌握' : '标记掌握'}
                           </button>
+                          {onDeleteErrorNote && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteErrorNote(err.id)}
+                              title="删除错题"
+                              className="rounded-lg p-1 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
 

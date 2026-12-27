@@ -502,22 +502,15 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
   return (
     <div className="space-y-4">
       {/* Header + Sub-tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] p-4 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-4">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600/15 to-sky-400/15 text-blue-600 dark:text-sky-400">
-            <Puzzle className="h-4.5 w-4.5" />
-          </span>
+          <Puzzle className="h-4.5 w-4.5 text-zinc-500 shrink-0" />
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
-                Forma 插件中心
-              </h2>
-              <span className="rounded-full bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
-                Manifest v2
-              </span>
-            </div>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+              插件与 MCP 扩展
+            </h2>
             <p className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-              6 大扩展点：沙箱交互 UI、声明式联网工具、自动配置表单、/ 斜杠指令、Ctrl+K 命令与主机 RPC。
+              按需安装扩展组件、联网工具或接入外部 MCP 服务。
             </p>
           </div>
         </div>
@@ -578,7 +571,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
 
       {/* SUBTAB 1: OFFICIAL MARKETPLACE */}
       {subTab === 'marketplace' && (
-        <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] p-5 space-y-4 shadow-xs">
+        <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
@@ -775,7 +768,7 @@ export const PluginCenter: React.FC<PluginCenterProps> = ({
       {/* SUBTAB 2: INSTALLED PLUGINS, AUTO SETTINGS FORMS & LIVE TOOL TESTER */}
       {subTab === 'installed' && (
         <div className="space-y-4">
-          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] p-5 space-y-3 shadow-xs">
+          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
                 已安装功能插件（{installedActive.length}）

@@ -5,25 +5,25 @@
 @source "../../../packages/ui-engine/src";
 
 :root {
-  --forma-bg: #f7f6f2;
-  --forma-sidebar: #efeee9;
+  --forma-bg: #f9f8f6;
+  --forma-sidebar: #f3f2ee;
   --forma-surface: #ffffff;
-  --forma-accent: #2563eb;
-  --forma-glow-a: rgba(37, 99, 235, 0.065);
-  --forma-glow-b: rgba(16, 185, 129, 0.045);
-  --forma-track: rgba(24, 24, 27, 0.11);
-  --forma-dot: rgba(24, 24, 27, 0.05);
+  --forma-surface-2: #f4f3ef;
+  --forma-accent: #18181b;
+  --forma-glow-a: transparent;
+  --forma-glow-b: transparent;
+  --forma-track: rgba(24, 24, 27, 0.12);
 }
 
 .dark {
-  --forma-bg: #090a0e;
-  --forma-sidebar: #0e1015;
-  --forma-surface: #14161d;
-  --forma-accent: #38bdf8;
-  --forma-glow-a: rgba(56, 189, 248, 0.085);
-  --forma-glow-b: rgba(99, 102, 241, 0.06);
-  --forma-track: rgba(255, 255, 255, 0.13);
-  --forma-dot: rgba(255, 255, 255, 0.042);
+  --forma-bg: #111113;
+  --forma-sidebar: #161618;
+  --forma-surface: #1b1b1e;
+  --forma-surface-2: #222226;
+  --forma-accent: #e4e4e7;
+  --forma-glow-a: transparent;
+  --forma-glow-b: transparent;
+  --forma-track: rgba(255, 255, 255, 0.14);
 }
 
 @layer base {
@@ -38,11 +38,11 @@
     background-color: var(--forma-bg);
     font-family:
       'Inter',
+      -apple-system,
+      BlinkMacSystemFont,
       'PingFang SC',
       'Hiragino Sans GB',
       'Microsoft YaHei UI',
-      -apple-system,
-      BlinkMacSystemFont,
       sans-serif;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     -webkit-font-smoothing: antialiased;
@@ -50,12 +50,12 @@
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--forma-accent) 22%, transparent);
+    background: color-mix(in srgb, var(--forma-accent) 18%, transparent);
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(113, 113, 122, 0.24) transparent;
+    scrollbar-color: rgba(113, 113, 122, 0.2) transparent;
   }
 
   ::-webkit-scrollbar {
@@ -68,51 +68,55 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(113, 113, 122, 0.22);
+    background: rgba(113, 113, 122, 0.2);
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(113, 113, 122, 0.44);
+    background: rgba(113, 113, 122, 0.4);
   }
 }
 
-/* Editorial architectural studio backdrop with theme-aware atmospheric veil */
+/* Pure, calm editorial canvas — zero dot grids, zero neon glow blobs */
 .forma-studio-bg {
-  background-image:
-    radial-gradient(62% 48% at 50% 0%, var(--forma-glow-a), transparent 72%),
-    radial-gradient(38% 34% at 82% 16%, var(--forma-glow-b), transparent 70%),
-    radial-gradient(var(--forma-dot) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 24px 24px;
+  background-color: var(--forma-bg);
 }
 
-/* Tactile floating composer elevation */
+/* Quiet, tactile composer container (Claude / Linear restraint) */
 .forma-composer-shell {
+  background-color: var(--forma-surface);
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 14px 40px -14px rgba(15, 23, 42, 0.14);
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 6px 20px -10px rgba(0, 0, 0, 0.08);
 }
 
 .forma-composer-shell:focus-within {
   box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--forma-accent) 12%, transparent),
-    0 16px 46px -14px rgba(15, 23, 42, 0.18);
+    0 1px 3px rgba(0, 0, 0, 0.06),
+    0 10px 28px -12px rgba(0, 0, 0, 0.12);
 }
 
 .dark .forma-composer-shell {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.075),
-    0 18px 50px -14px rgba(0, 0, 0, 0.78);
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 8px 24px -12px rgba(0, 0, 0, 0.55);
 }
 
 .dark .forma-composer-shell:focus-within {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    0 0 0 3px rgba(56, 189, 248, 0.14),
-    0 20px 56px -14px rgba(0, 0, 0, 0.85);
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 12px 32px -12px rgba(0, 0, 0, 0.7);
 }
 
-/* Smooth shimmer skeleton for waiting states */
+/* Prevent wide KaTeX equations from breaking mobile viewport width */
+.forma-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+  max-width: 100%;
+}
+
+/* Subtle shimmer skeleton for loading states */
 @keyframes forma-shimmer {
   0% {
     background-position: -200% 0;
@@ -126,18 +130,18 @@
   background: linear-gradient(
     90deg,
     rgba(148, 163, 184, 0.08) 25%,
-    rgba(148, 163, 184, 0.22) 50%,
+    rgba(148, 163, 184, 0.18) 50%,
     rgba(148, 163, 184, 0.08) 75%
   );
   background-size: 200% 100%;
-  animation: forma-shimmer 1.6s infinite linear;
+  animation: forma-shimmer 1.5s infinite linear;
 }
 
-/* Custom crafted range slider (Windows & Android consistent) */
+/* Crisp custom range slider */
 .forma-range {
   -webkit-appearance: none;
   appearance: none;
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
   outline: none;
   background: linear-gradient(
@@ -147,43 +151,32 @@
     var(--forma-track) var(--slider-pct, 50%),
     var(--forma-track) 100%
   );
-  transition: filter 150ms ease;
 }
 
 .forma-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--forma-surface);
   border: 2px solid var(--forma-accent);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
   cursor: pointer;
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
-}
-
-.dark .forma-range::-webkit-slider-thumb {
-  background: #14161d;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  transition: transform 140ms ease;
 }
 
 .forma-range:hover::-webkit-slider-thumb {
-  transform: scale(1.14);
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--forma-accent) 18%, transparent);
-}
-
-.forma-range:active::-webkit-slider-thumb {
-  transform: scale(1.22);
+  transform: scale(1.1);
 }
 
 .forma-range::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--forma-surface);
   border: 2px solid var(--forma-accent);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
   cursor: pointer;
 }
 
@@ -203,7 +196,6 @@
   display: none;
 }
 
-/* Crisp printable study notes / PDF export mode */
 @media print {
   html,
   body,

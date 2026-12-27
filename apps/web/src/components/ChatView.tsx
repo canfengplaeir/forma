@@ -31,6 +31,7 @@ import {
   Square,
   Star,
   Tag,
+  Trash2,
   Upload,
   Wrench,
   X,
@@ -112,6 +113,7 @@ interface ChatViewProps {
   onToggleStarMessage?: (convId: string, msgId: string) => void;
   onToggleConversationTag?: (convId: string, tag: string) => void;
   onForkConversation?: (convId: string, msgId: string) => void;
+  onDeleteConversation?: (convId: string) => void;
   externalDraft?: string | null;
   onConsumeExternalDraft?: () => void;
 }
@@ -386,6 +388,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onToggleStarMessage,
   onToggleConversationTag,
   onForkConversation,
+  onDeleteConversation,
   externalDraft,
   onConsumeExternalDraft,
 }) => {
@@ -403,6 +406,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   // Clean secondary popovers (only 1 open at a time)
   const [openMenu, setOpenMenu] = useState<'attach' | 'prompts' | 'model' | 'conv' | null>(null);
   const [openMsgMenuId, setOpenMsgMenuId] = useState<string | null>(null);
+  const [confirmDeleteActive, setConfirmDeleteActive] = useState(false);
 
   // Text-selection floating mini-bar for effortless learning & follow-up
   const [selectionBar, setSelectionBar] = useState<{
@@ -557,6 +561,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setPinnedToBottom(true);
     setOpenMenu(null);
     setOpenMsgMenuId(null);
+    setConfirmDeleteActive(false);
     setSelectionBar(null);
   }, [conversation?.id]);
 
@@ -937,6 +942,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <Printer className="h-3.5 w-3.5 text-zinc-400" />
                       打印 / 另存为 PDF
                     </button>
+                    {onDeleteConversation && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirmDeleteActive) {
+                            onDeleteConversation(conversation.id);
+                            setOpenMenu(null);
+                            setConfirmDeleteActive(false);
+                          } else {
+                            setConfirmDeleteActive(true);
+                          }
+                        }}
+                        className={`mt-1 flex w-full items-center gap-2 border-t border-black/[0.05] dark:border-white/[0.06] pt-2 rounded-xl px-2.5 py-2 text-xs cursor-pointer ${
+                          confirmDeleteActive
+                            ? 'bg-rose-600 text-white font-medium'
+                            : 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
+                        }`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {confirmDeleteActive ? '再次点击确认删除对话' : '删除此对话'}
+                      </button>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -948,74 +975,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className={`forma-print-scroll flex-1 overflow-y-auto px-4 pt-6 pb-36 sm:px-8 ${
-            messages.length === 0 ? 'forma-studio-bg flex flex-col justify-center' : ''
+          className={`forma-print-scroll flex-1 overflow-y-auto px-4 sm:px-8 ${
+            messages.length === 0
+              ? 'forma-studio-bg flex flex-col items-center justify-end pb-6 pt-8'
+              : 'pt-6 pb-36'
           }`}
         >
           <div className={`mx-auto w-full ${canvasWidget ? 'max-w-[650px]' : 'max-w-[740px]'}`}>
             {messages.length === 0 ? (
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="flex flex-col items-center text-center pb-10"
-              >
-                <FormaLogo className="mb-5 h-12 w-12 drop-shadow-[0_8px_20px_rgba(37,99,235,0.2)]" />
-                <h1 className="text-2xl sm:text-[30px] font-semibold tracking-[-0.03em] text-zinc-900 dark:text-zinc-50">
+              <div className="flex flex-col items-center text-center">
+                <FormaLogo className="mb-4 h-11 w-11" />
+                <h1 className="text-[24px] sm:text-[28px] font-semibold tracking-[-0.025em] text-zinc-900 dark:text-zinc-50">
                   {greeting}，有什么可以帮你？
                 </h1>
-
-                {/* Calm single-line starter pills (general chat + 1 interactive showcase) */}
-                <div className="mt-7 flex flex-wrap items-center justify-center gap-2 max-w-xl">
-                  {[
-                    {
-                      label: '帮我润色或总结一段文字',
-                      action: () => {
-                        setInput('请帮我把下面这段文字润色得更清晰自然：\n\n');
-                        textareaRef.current?.focus();
-                      },
-                    },
-                    {
-                      label: '用通俗方式解释一个概念',
-                      action: () => {
-                        setInput('请用尽量直观通俗的方式讲明白：');
-                        textareaRef.current?.focus();
-                      },
-                    },
-                    {
-                      label: '写代码或排查 Bug',
-                      action: () => {
-                        setInput('请帮我写一段清晰、可直接运行的代码实现：');
-                        textareaRef.current?.focus();
-                      },
-                    },
-                    {
-                      label: '✨ 体验交互组件演示',
-                      action: onLoadDemo,
-                    },
-                  ].map((pill) => (
-                    <button
-                      key={pill.label}
-                      type="button"
-                      onClick={pill.action}
-                      className="rounded-full border border-black/[0.075] dark:border-white/[0.09] bg-white/82 dark:bg-white/[0.035] px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 shadow-2xs hover:border-black/[0.18] dark:hover:border-white/[0.2] hover:bg-white dark:hover:bg-white/[0.07] transition-all cursor-pointer"
-                    >
-                      {pill.label}
-                    </button>
-                  ))}
-                </div>
-
                 {needsSetup && onOpenSettings && (
                   <button
                     type="button"
                     onClick={onOpenSettings}
-                    className="mt-5 inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+                    className="mt-2.5 inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
                   >
                     <Settings className="h-3.5 w-3.5" />
                     <span>尚未配置模型 API Key · 前往设置</span>
                   </button>
                 )}
-              </motion.div>
+              </div>
             ) : (
               <div className="space-y-7 pb-6">
                 {messages.map((msg, idx) => {
@@ -1032,7 +1015,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         transition={{ duration: 0.2 }}
                         className="group flex flex-col items-end gap-1"
                       >
-                        <div className="max-w-[88%] sm:max-w-[78%] rounded-[22px] rounded-br-md border border-black/[0.055] dark:border-white/[0.08] bg-[#EAEAE4] dark:bg-[#22252E] px-4 py-2.5 text-[14.5px] leading-relaxed text-zinc-900 dark:text-zinc-100">
+                        <div className="max-w-[88%] sm:max-w-[78%] rounded-2xl rounded-br-sm border border-black/[0.06] dark:border-white/[0.08] bg-[var(--forma-surface-2)] px-4 py-2.5 text-[14.5px] leading-relaxed text-zinc-900 dark:text-zinc-100">
                           {msg.attachments && msg.attachments.length > 0 && (
                             <div className="mb-2 flex flex-wrap gap-2">
                               {msg.attachments.map((att) => (
@@ -1065,7 +1048,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 rows={3}
                                 value={editingDraft}
                                 onChange={(e) => setEditingDraft(e.target.value)}
-                                className="w-full rounded-xl border border-black/[0.12] dark:border-white/[0.15] bg-white dark:bg-[#15171D] p-2.5 text-sm focus:outline-none"
+                                onKeyDown={(e) => {
+                                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                                  if (e.key === 'Escape') {
+                                    setEditingMsgId(null);
+                                  } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                                    e.preventDefault();
+                                    onEditResend(msg.id, editingDraft);
+                                    setEditingMsgId(null);
+                                  }
+                                }}
+                                className="w-full rounded-xl border border-black/[0.12] dark:border-white/[0.15] bg-[var(--forma-surface)] p-2.5 text-sm focus:outline-none"
                               />
                               <div className="flex justify-end gap-1.5">
                                 <button
@@ -1109,13 +1102,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   }
 
                   return (
-                    <motion.article
-                      key={msg.id}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.22 }}
-                      className="group"
-                    >
+                    <article key={msg.id} className="group min-w-0">
                       <div className="mb-1.5 flex items-center gap-2">
                         <FormaLogo className="h-5 w-5 shrink-0" />
                         <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
@@ -1126,7 +1113,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         )}
                       </div>
 
-                      <div className="pl-0 sm:pl-7" data-assistant-prose="true">
+                      <div className="min-w-0 pl-0 sm:pl-7" data-assistant-prose="true">
                         {msg.reasoningContent && (
                           <ReasoningAccordion
                             text={msg.reasoningContent}
@@ -1293,7 +1280,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           </div>
                         )}
                       </div>
-                    </motion.article>
+                    </article>
                   );
                 })}
               </div>
@@ -1324,23 +1311,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Bottom Minimalist Floating Composer (Level-1 Cleanliness, Level-2 Progressive Menus) */}
-        <div className="forma-no-print pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[var(--forma-bg)] via-[var(--forma-bg)]/94 to-transparent px-3 pb-3 pt-6 sm:px-6 sm:pb-5 safe-pb">
+        {/* Composer Container: Centered optically on empty chat (Claude/ChatGPT style), pinned to bottom once chat starts */}
+        <div
+          className={`forma-no-print z-20 px-3 sm:px-6 ${
+            messages.length === 0
+              ? 'flex-1 pt-1 pb-10'
+              : 'pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[var(--forma-bg)] via-[var(--forma-bg)]/95 to-transparent pb-3 pt-6 sm:pb-5 safe-pb'
+          }`}
+        >
           <div
             className={`pointer-events-auto relative mx-auto ${
               canvasWidget ? 'max-w-[650px]' : 'max-w-[740px]'
             }`}
             data-forma-popover="true"
           >
-            {/* Secondary Menu 1: `+` Attachments, Prompts & Knowledge */}
+            {/* Secondary Menu 1: `+` Attachments, Prompts & Knowledge (monochrome refined icons) */}
             <AnimatePresence>
               {openMenu === 'attach' && (
                 <motion.div
-                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  initial={{ opacity: 0, y: 6, scale: 0.97 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
-                  transition={{ duration: 0.14 }}
-                  className="absolute bottom-full left-0 mb-2 w-60 rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#181A22]/96 backdrop-blur-2xl p-1.5 shadow-2xl"
+                  exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                  transition={{ duration: 0.12 }}
+                  className="absolute bottom-full left-0 mb-2 w-56 rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[var(--forma-surface)] p-1.5 shadow-xl"
                 >
                   <button
                     type="button"
@@ -1348,9 +1341,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       setOpenMenu(null);
                       cameraInputRef.current?.click();
                     }}
-                    className="flex sm:hidden w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                    className="flex sm:hidden w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
                   >
-                    <Camera className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+                    <Camera className="h-3.5 w-3.5 text-zinc-500" />
                     拍照识图
                   </button>
                   <button
@@ -1359,10 +1352,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       setOpenMenu(null);
                       imageInputRef.current?.click();
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
                   >
-                    <ImagePlus className="h-4 w-4 text-blue-600 dark:text-sky-400" />
-                    上传图片 / 截图
+                    <ImagePlus className="h-3.5 w-3.5 text-zinc-500" />
+                    上传图片或截图
                   </button>
                   <button
                     type="button"
@@ -1370,29 +1363,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       setOpenMenu(null);
                       docInputRef.current?.click();
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
                   >
-                    <Paperclip className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                    附加 PDF / 文档 / 代码
+                    <Paperclip className="h-3.5 w-3.5 text-zinc-500" />
+                    附加 PDF 或文档
                   </button>
                   <button
                     type="button"
                     onClick={() => setOpenMenu('prompts')}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
                   >
-                    <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    <BookOpen className="h-3.5 w-3.5 text-zinc-500" />
                     提示词模板库
                   </button>
                   {speechSupported && (
                     <button
                       type="button"
                       onClick={toggleVoiceInput}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
                     >
                       {listening ? (
-                        <MicOff className="h-4 w-4 text-rose-500" />
+                        <MicOff className="h-3.5 w-3.5 text-rose-500" />
                       ) : (
-                        <Mic className="h-4 w-4 text-zinc-500" />
+                        <Mic className="h-3.5 w-3.5 text-zinc-500" />
                       )}
                       {listening ? '停止语音听写' : '语音输入'}
                     </button>
@@ -1406,10 +1399,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           useKnowledgeInChat: !prev.useKnowledgeInChat,
                         }))
                       }
-                      className="mt-1 flex w-full items-center justify-between border-t border-black/[0.05] dark:border-white/[0.06] pt-2 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                      className="mt-1 flex w-full items-center justify-between border-t border-black/[0.05] dark:border-white/[0.06] pt-2 rounded-lg px-2.5 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
-                        <BookMarked className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        <BookMarked className="h-3.5 w-3.5 text-zinc-500" />
                         知识库检索 ({knowledgeDocCount})
                       </span>
                       <span
@@ -1485,40 +1478,74 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   transition={{ duration: 0.14 }}
                   className="absolute bottom-full left-0 sm:left-10 mb-2 w-[calc(100vw-24px)] max-w-[340px] max-h-[70vh] overflow-y-auto rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#181A22]/96 backdrop-blur-2xl p-3.5 shadow-2xl space-y-3.5"
                 >
-                  {/* 1. Models */}
+                  {/* 1. Models (supports both DeepSeek official & custom OpenAI-compatible/Ollama models!) */}
                   <div>
-                    <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
-                      模型
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                        {settings.provider.providerId === 'deepseek' ? 'DeepSeek 模型' : '自定义模型'}
+                      </span>
+                      {onOpenSettings && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            onOpenSettings();
+                          }}
+                          className="text-[10.5px] text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                        >
+                          配置接口 →
+                        </button>
+                      )}
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {DEEPSEEK_MODELS.map((m) => {
-                        const active = settings.provider.model === m.id;
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() =>
-                              onUpdateSettings((prev) => ({
-                                ...prev,
-                                provider: { ...prev.provider, model: m.id },
-                              }))
-                            }
-                            className={`rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                              active
-                                ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
-                                : 'border-black/[0.07] dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]'
-                            }`}
-                          >
-                            <div className="text-xs font-semibold truncate">
-                              {m.id === 'deepseek-flash' ? 'DeepSeek Flash' : 'DeepSeek Pro'}
-                            </div>
-                            <div className={`text-[10px] mt-0.5 ${active ? 'opacity-75' : 'text-zinc-400'}`}>
-                              {m.supportsVision ? '主力 · 识图' : '旗舰纯文本'}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {settings.provider.providerId === 'deepseek' ? (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {DEEPSEEK_MODELS.map((m) => {
+                          const active = settings.provider.model === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings((prev) => ({
+                                  ...prev,
+                                  provider: { ...prev.provider, model: m.id },
+                                }))
+                              }
+                              className={`rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                                  : 'border-black/[0.07] dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]'
+                              }`}
+                            >
+                              <div className="text-xs font-semibold truncate">
+                                {m.id === 'deepseek-flash' ? 'DeepSeek Flash' : 'DeepSeek Pro'}
+                              </div>
+                              <div className={`text-[10px] mt-0.5 ${active ? 'opacity-75' : 'text-zinc-400'}`}>
+                                {m.supportsVision ? '主力 · 识图' : '旗舰纯文本'}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <input
+                          type="text"
+                          value={settings.provider.model}
+                          onChange={(e) =>
+                            onUpdateSettings((prev) => ({
+                              ...prev,
+                              provider: { ...prev.provider, model: e.target.value },
+                            }))
+                          }
+                          placeholder="输入模型名称，如 qwen3:14b"
+                          className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[var(--forma-surface-2)] px-2.5 py-1.5 font-mono text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
+                        />
+                        <div className="truncate font-mono text-[10px] text-zinc-400">
+                          接口：{settings.provider.baseUrl}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Optional saved provider profiles */}
@@ -1866,6 +1893,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   onChange={(e) => setInput(e.target.value)}
                   onPaste={handlePaste}
                   onKeyDown={(e) => {
+                    // Prevent accidental sends while confirming Chinese/Japanese IME composition!
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (slashMatches.length > 0) {
                       if (e.key === 'ArrowDown') {
                         e.preventDefault();
@@ -1967,6 +1996,48 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 )}
               </div>
             </form>
+
+            {/* Quiet starter suggestions directly below centered composer on empty chat */}
+            {messages.length === 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {[
+                  {
+                    label: '润色一段文字',
+                    action: () => {
+                      setInput('请帮我把下面这段文字改写得更清晰自然：\n\n');
+                      textareaRef.current?.focus();
+                    },
+                  },
+                  {
+                    label: '解释一个概念',
+                    action: () => {
+                      setInput('请用直白通俗的话讲清楚：');
+                      textareaRef.current?.focus();
+                    },
+                  },
+                  {
+                    label: '写代码或排错',
+                    action: () => {
+                      setInput('请帮我写一段简洁可靠的代码：');
+                      textareaRef.current?.focus();
+                    },
+                  },
+                  {
+                    label: '查看交互组件示例',
+                    action: onLoadDemo,
+                  },
+                ].map((pill) => (
+                  <button
+                    key={pill.label}
+                    type="button"
+                    onClick={pill.action}
+                    className="rounded-full border border-black/[0.08] dark:border-white/[0.09] bg-[var(--forma-surface)] px-3.5 py-1.5 text-xs text-zinc-600 dark:text-zinc-300 hover:border-black/[0.18] dark:hover:border-white/[0.2] hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

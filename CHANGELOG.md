@@ -4,6 +4,17 @@ All notable releases of **Forma** (Open-Source Intelligent UI Personal Assistant
 
 ---
 
+## [1.3.0] — De-AI Editorial Visual Overhaul & Deep Usability Fixes
+- **Complete Visual Refinement (Zero AI-Slop Aesthetics)**: Removed dot-grid/neon radial background glows, rainbow pastel icon squares, glossy gradient widget headers, `✨` emoji buttons, and developer-jargon copywriting across every view. Unified all views, user bubbles, widgets, and popovers onto semantic Studio Theme CSS variables (`--forma-bg`, `--forma-sidebar`, `--forma-surface`, `--forma-surface-2`) for calm, Apple/Linear/Claude-grade clarity.
+- **Optically Centered Empty Chat**: Greeting, composer, and 4 quiet starter pills now sit naturally centered on new conversations and glide seamlessly to the bottom once chatting starts.
+- **Critical Usability & Bug Fixes**:
+  - **Chinese/Japanese IME Composition Guard**: Fixed Enter-to-send accidentally firing while confirming IME composition (`isComposing` / `keyCode === 229`), plus added `Escape` / `Ctrl+Enter` shortcuts when editing sent messages.
+  - **Fixed Custom OpenAI-Compatible / Ollama Model Switcher**: Model popover now shows and edits custom model names without overwriting custom `baseUrl` / `providerId`.
+  - **Safe 2-Click Conversation Delete & Orphan Tag Reset**: Prevents accidental 1-click deletion of conversations and auto-resets sidebar tag filter when the last tagged conversation is deleted.
+  - **StudyView Upgrades**: Added Error Note deletion (`deleteErrorNote`) and **Practice Ahead («提前练习全部卡片»)** mode when today's FSRS queue is complete.
+  - **Clean Desktop Titlebar & Mobile Overflow Fix**: Removed duplicated sync/theme controls from `DesktopTitlebar` and fixed wide KaTeX equations overflowing 360px Android viewports.
+  - **Clearer API Diagnostics**: Friendly Chinese error messages for HTTP 401/403/404 and network errors in Settings API tester.
+
 ## [1.2.0] — Permanent Android Release Signing & Deep Bug-Fix Sweep
 - **Permanent Android APK Release Signing (Fixes Upgrade Signature Conflicts)**: Configured a persistent 25-year RSA-2048 PKCS12 release keystore stored securely in GitHub Actions Secrets (`ANDROID_KEYSTORE_BASE64`), deterministic `arm64` release APK selection, stale `META-INF` cleanup, Android 11–15+ page alignment (`zipalign -P 16` / `-p 4`), full **v1 + v2 + v3 signing**, mandatory **`apksigner verify --verbose --print-certs`** CI gate, `.sha256` checksum publishing, and strictly monotonic `versionCode` patching in `tauri.properties` — enabling seamless in-place APK upgrades on Android without losing user data. Also upgraded local `scripts/build-android.ps1` with persistent signing.
 - **Fixed Declarative Plugin Server Proxy Contract**: Fixed `url` vs `targetUrl` field mismatch between `agentTools.ts` and `apps/server` `/api/plugin/fetch`.

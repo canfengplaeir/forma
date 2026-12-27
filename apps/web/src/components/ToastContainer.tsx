@@ -31,8 +31,8 @@ export const ToastContainer: React.FC<Props> = ({
             initial={{ opacity: 0, y: -12, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/95 dark:bg-[#191C24]/95 backdrop-blur-xl px-4 py-3 text-xs font-medium text-zinc-800 dark:text-zinc-100 shadow-[0_14px_38px_-10px_rgba(0,0,0,0.25)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_42px_-10px_rgba(0,0,0,0.7)]"
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+            className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-black/[0.09] dark:border-white/[0.12] bg-[var(--forma-surface)] px-3.5 py-2.5 text-xs font-medium text-zinc-800 dark:text-zinc-100 shadow-lg"
           >
             {t.tone === 'success' ? (
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />

@@ -207,42 +207,36 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
-              我的工作台
+              工作台
             </h1>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              聚合所有会话中的未完成待办、固定高频使用的交互微工具，并管理个人长期记忆。
+              集中管理待办、固定工具、星标收藏、常用提示词与个人偏好记忆。
             </p>
           </div>
-          <motion.button
+          <button
             type="button"
-            whileTap={{ scale: 0.96 }}
             onClick={() =>
               onAskFollowUp(
-                `请先调用 get_study_summary 读取我的最新学习与错题状态，并结合我当前还有 ${pendingCount} 项未完成待办，为我生成一份「今日简报与高效行动计划」（包含可执行待办清单 iui:checklist、节奏时间轴 iui:timeline 和一个起步专注番茄钟 iui:pomodoro）。`,
+                `结合我当前还有 ${pendingCount} 项未完成待办，帮我理一下今天最值得先做的 3 件事，给出简洁清晰的行动清单（iui:checklist）。`,
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-900 shadow-xs hover:opacity-90 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.09] dark:border-white/[0.12] bg-[var(--forma-surface)] px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            生成今日简报与行动计划
-          </motion.button>
+            <Sparkles className="h-3.5 w-3.5 text-zinc-500" />
+            规划今日待办
+          </button>
         </header>
 
         {/* Global Aggregated Tasks */}
         {aggregatedTasks.length > 0 && (
-          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 shadow-xs">
+          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-sky-400">
-                  <CheckSquare className="h-4 w-4" />
-                </span>
+              <div className="flex items-center gap-2">
+                <CheckSquare className="h-4 w-4 text-zinc-500" />
                 <div>
                   <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    全局待办聚合
+                    待办清单
                   </h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    自动汇总所有对话清单任务，勾选实时同步回原对话与 AI 上下文。
-                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -359,20 +353,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
         {/* Starred Insights / Message Bookmarks */}
         {starredInsights.length > 0 && (
-          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#14161D] p-5 shadow-xs">
+          <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
-                  <Star className="h-4 w-4 fill-current" />
-                </span>
-                <div>
-                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    星标精华收藏（{starredInsights.length}）
-                  </h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    在对话中点「收藏」的高价值解答、公式与总结自动沉淀于此。
-                  </p>
-                </div>
+              <div className="flex items-center gap-2">
+                <Star className="h-4 w-4 text-zinc-500" />
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  收藏内容（{starredInsights.length}）
+                </h2>
               </div>
             </div>
             <div className="grid gap-2.5 sm:grid-cols-2">
@@ -418,17 +405,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         )}
 
         {/* Reusable Prompt Template Library */}
-        <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 shadow-xs space-y-4">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-              <BookOpen className="h-4 w-4" />
-            </span>
+        <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <BookOpen className="h-4 w-4 text-zinc-500" />
             <div>
               <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                可复用提示词模板库（跨端同步）
+                常用提示词
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                沉淀你的高频学习与工作提示词，可在对话输入框一键调出或点击直接发起。
+                保存高频提问模板，在对话框 `+` 菜单中一键填入。
               </p>
             </div>
           </div>
@@ -534,17 +519,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         </section>
 
         {/* User Long-term Memory */}
-        <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 shadow-xs">
-          <div className="mb-4 flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-black/[0.05] dark:bg-white/[0.07] text-zinc-700 dark:text-zinc-200">
-              <Brain className="h-4 w-4" />
-            </span>
+        <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)] p-5">
+          <div className="mb-4 flex items-center gap-2">
+            <Brain className="h-4 w-4 text-zinc-500" />
             <div>
               <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                长期记忆与个人偏好
+                长期记忆与偏好
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                自动作为动态上下文附在请求尾部（不影响 DeepSeek 静态前缀缓存命中）。
+                AI 会在对话中参考这些背景与偏好，你可以随时增删。
               </p>
             </div>
           </div>

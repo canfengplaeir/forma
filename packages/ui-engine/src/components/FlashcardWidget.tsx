@@ -101,7 +101,7 @@ export const FlashcardWidget: React.FC<Props> = ({
     <WidgetShell
       title={data.title || '记忆闪卡'}
       badge={cards.length > 0 ? `${index + 1} / ${cards.length}` : '0 张'}
-      description={`卡组：${deck} · 点击翻转，评分后自动排入 FSRS 间隔重复复习`}
+      description={deck}
       icon={<Layers className="h-4 w-4" />}
       streaming={streaming}
       pinned={pinned}

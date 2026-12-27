@@ -469,6 +469,25 @@ export function useAppStore() {
     [persistWorkspace],
   );
 
+  const deleteErrorNote = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      persistWorkspace((prev) => {
+        const note = prev.errorNotes[id];
+        if (!note) return prev;
+        return {
+          ...prev,
+          errorNotes: {
+            ...prev.errorNotes,
+            [id]: { ...note, deletedAt: now, updatedAt: now },
+          },
+        };
+      });
+      pushToast('已删除错题记录', 'info');
+    },
+    [persistWorkspace, pushToast],
+  );
+
   const recordStudyActivity = useCallback(
     (kind: 'review' | 'quiz' | 'pomodoro', amount = 1) => {
       const now = new Date();
@@ -1623,6 +1642,7 @@ export function useAppStore() {
     togglePinWidget,
     recordQuizMistake,
     toggleErrorMastered,
+    deleteErrorNote,
     rateWidgetFlashcard,
     saveAllWidgetFlashcards,
     updateFlashcard,

@@ -1,13 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Command,
   Minus,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  RefreshCw,
   Search,
-  Sun,
   X,
 } from 'lucide-react';
 import { FormaLogo } from './FormaLogo.js';
@@ -22,33 +18,20 @@ import {
 interface DesktopTitlebarProps {
   title: string;
   sidebarCollapsed: boolean;
-  isDark: boolean;
-  syncBusy: boolean;
-  syncError?: string;
-  lastSyncedAt?: string;
   onToggleSidebar: () => void;
   onOpenPalette: () => void;
-  onQuickSync: () => void;
-  onToggleTheme: () => void;
   onMaximizedChange?: (maximized: boolean) => void;
 }
 
 /**
- * Custom frameless Windows / Desktop titlebar for Tauri v2 (`decorations: false`).
- * Combines native window dragging, double-click maximize, centered Command Center pill,
- * sync indicator, and precision Windows 11 caption controls.
+ * Clean frameless Windows / Desktop titlebar for Tauri v2 (`decorations: false`).
+ * Focused purely on window navigation, global search trigger, and native Win11 caption controls.
  */
 export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
   title,
   sidebarCollapsed,
-  isDark,
-  syncBusy,
-  syncError,
-  lastSyncedAt,
   onToggleSidebar,
   onOpenPalette,
-  onQuickSync,
-  onToggleTheme,
   onMaximizedChange,
 }) => {
   const [maximized, setMaximized] = useState(false);
@@ -82,15 +65,15 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
     <header
       data-tauri-drag-region
       onMouseDown={handleDragMouseDown}
-      className="relative z-40 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-black/[0.06] dark:border-white/[0.07] bg-[var(--forma-sidebar)]/95 backdrop-blur-xl pl-2.5 pr-0"
+      className="relative z-40 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-black/[0.06] dark:border-white/[0.07] bg-[var(--forma-sidebar)] pl-2.5 pr-0"
     >
-      {/* Left: Sidebar toggle + refined brand mark + active context breadcrumb */}
+      {/* Left: Sidebar toggle + brand + breadcrumb */}
       <div className="flex min-w-0 flex-1 items-center gap-2 pr-3" data-tauri-drag-region>
         <button
           type="button"
           onClick={onToggleSidebar}
           title={sidebarCollapsed ? '展开侧栏 (Ctrl+B)' : '收起侧栏 (Ctrl+B)'}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-black/[0.06] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100 transition-colors cursor-pointer"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100 transition-colors cursor-pointer"
         >
           {sidebarCollapsed ? (
             <PanelLeftOpen className="h-3.5 w-3.5" />
@@ -100,75 +83,34 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
         </button>
 
         <div className="flex items-center gap-2 min-w-0 pointer-events-none">
-          <FormaLogo className="h-5 w-5 shrink-0 drop-shadow-xs" />
-          <span className="text-[12px] font-semibold tracking-[-0.02em] text-zinc-900 dark:text-zinc-100">
+          <FormaLogo className="h-4.5 w-4.5 shrink-0" />
+          <span className="text-[12px] font-semibold tracking-[-0.015em] text-zinc-900 dark:text-zinc-100">
             Forma
           </span>
           <span className="text-zinc-300 dark:text-zinc-700">/</span>
-          <span className="truncate text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400 max-w-[240px]">
+          <span className="truncate text-[11.5px] text-zinc-500 dark:text-zinc-400 max-w-[220px]">
             {title}
           </span>
         </div>
       </div>
 
-      {/* Center: Linear/Raycast-inspired Command Center Trigger */}
+      {/* Center: Quiet Search / Command Trigger */}
       <div className="hidden sm:flex shrink-0 items-center justify-center px-2">
         <button
           type="button"
           onClick={onOpenPalette}
-          className="group flex h-[26px] w-[260px] lg:w-[340px] items-center justify-between gap-2 rounded-lg border border-black/[0.07] dark:border-white/[0.09] bg-white/75 dark:bg-white/[0.04] px-2.5 text-[11.5px] text-zinc-500 dark:text-zinc-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-black/[0.15] dark:hover:border-white/[0.16] hover:bg-white dark:hover:bg-white/[0.07] hover:text-zinc-800 dark:hover:text-zinc-200 transition-all cursor-pointer"
+          className="flex h-[26px] w-[240px] lg:w-[300px] items-center justify-between gap-2 rounded-md border border-black/[0.07] dark:border-white/[0.08] bg-[var(--forma-surface)]/80 px-2.5 text-[11.5px] text-zinc-400 hover:border-black/[0.14] dark:hover:border-white/[0.16] hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5 truncate">
-            <Search className="h-3 w-3 shrink-0 opacity-70" />
-            <span className="truncate">全局搜索对话、知识库或命令...</span>
+            <Search className="h-3 w-3 shrink-0" />
+            <span className="truncate">搜索对话、知识库或命令...</span>
           </span>
-          <kbd className="inline-flex shrink-0 items-center gap-0.5 rounded border border-black/[0.08] dark:border-white/[0.1] bg-black/[0.03] dark:bg-white/[0.05] px-1.5 py-0.2 font-mono text-[9.5px] text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300">
-            <Command className="h-2.5 w-2.5" />K
-          </kbd>
+          <kbd className="font-mono text-[10px] opacity-75">Ctrl K</kbd>
         </button>
       </div>
 
-      {/* Right: Sync indicator + Theme + Windows 11 Caption Controls */}
-      <div className="flex flex-1 items-center justify-end gap-0.5" data-tauri-drag-region>
-        <button
-          type="button"
-          onClick={onQuickSync}
-          disabled={syncBusy}
-          title={
-            syncError
-              ? `上次同步失败：${syncError}`
-              : lastSyncedAt
-                ? `上次同步：${new Date(lastSyncedAt).toLocaleTimeString()}`
-                : '立即同步工作区'
-          }
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-zinc-500 dark:text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-900 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100 transition-colors cursor-pointer"
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              syncBusy
-                ? 'bg-sky-500 animate-ping'
-                : syncError
-                  ? 'bg-rose-500'
-                  : lastSyncedAt
-                    ? 'bg-emerald-500'
-                    : 'bg-zinc-400/60'
-            }`}
-          />
-          <RefreshCw className={`h-3 w-3 ${syncBusy ? 'animate-spin' : ''}`} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          title={isDark ? '切换为暖纸浅色' : '切换为黑曜石深色'}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 dark:text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-900 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100 transition-colors cursor-pointer"
-        >
-          {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-        </button>
-
-        <span className="mx-1 h-3.5 w-px bg-black/[0.08] dark:bg-white/[0.1]" />
-
-        {/* Native-geometry Windows 11 Caption Controls */}
+      {/* Right: Windows 11 Caption Controls */}
+      <div className="flex flex-1 items-center justify-end" data-tauri-drag-region>
         <div className="flex h-[38px] items-stretch">
           <button
             type="button"
@@ -188,8 +130,8 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
                 onMaximizedChange?.(next);
               })
             }
-            title={maximized ? '向下还原' : '最大化'}
-            aria-label={maximized ? '向下还原' : '最大化'}
+            title={maximized ? '还原' : '最大化'}
+            aria-label={maximized ? '还原' : '最大化'}
             className="flex w-[44px] items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
           >
             {maximized ? (
@@ -207,7 +149,7 @@ export const DesktopTitlebar: React.FC<DesktopTitlebarProps> = ({
           <button
             type="button"
             onClick={() => void desktopWindowHideToTray()}
-            title="最小化到系统托盘（Alt+Space 随时唤起）"
+            title="隐藏到托盘（Alt+Space 唤起）"
             aria-label="关闭窗口"
             className="flex w-[46px] items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-[#E81123] hover:text-white transition-colors cursor-pointer"
           >

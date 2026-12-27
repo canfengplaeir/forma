@@ -94,6 +94,7 @@ export const App: React.FC = () => {
   const [selectedTag, setSelectedTag] = useState<string>('ALL');
   const [editingConvId, setEditingConvId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [confirmDeleteConvId, setConfirmDeleteConvId] = useState<string | null>(null);
   const [sharedDraft, setSharedDraft] = useState<string | null>(null);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
     prompt: () => Promise<void>;
@@ -281,6 +282,7 @@ export const App: React.FC = () => {
     rootStyle.setProperty('--forma-bg', palette.bg);
     rootStyle.setProperty('--forma-sidebar', palette.sidebar);
     rootStyle.setProperty('--forma-surface', palette.surface);
+    rootStyle.setProperty('--forma-surface-2', palette.sidebar);
     rootStyle.setProperty('--forma-accent', palette.accent);
     rootStyle.setProperty('--forma-glow-a', palette.glowA);
     rootStyle.setProperty('--forma-glow-b', palette.glowB);
@@ -307,6 +309,20 @@ export const App: React.FC = () => {
     () => Object.values(store.workspace.knowledgeDocs ?? {}).filter((d) => !d.deletedAt),
     [store.workspace.knowledgeDocs],
   );
+
+  // Auto-reset orphan tag filter if the last conversation with that tag was deleted/untagged
+  useEffect(() => {
+    if (selectedTag === 'ALL') return;
+    const stillExists = store.conversations.some((c) => c.tags?.includes(selectedTag));
+    if (!stillExists) setSelectedTag('ALL');
+  }, [selectedTag, store.conversations]);
+
+  // Auto-clear 2-step delete confirmation after 3 seconds
+  useEffect(() => {
+    if (!confirmDeleteConvId) return;
+    const t = window.setTimeout(() => setConfirmDeleteConvId(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmDeleteConvId]);
 
   const canQuickSync =
     Boolean(store.settings.serverSync.serverUrl.trim()) ||
@@ -620,11 +636,22 @@ export const App: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => store.deleteConversation(conv.id)}
-                            className="rounded-lg p-1 text-zinc-400 hover:text-rose-500 cursor-pointer"
-                            title="删除会话"
+                            onClick={() => {
+                              if (confirmDeleteConvId === conv.id) {
+                                store.deleteConversation(conv.id);
+                                setConfirmDeleteConvId(null);
+                              } else {
+                                setConfirmDeleteConvId(conv.id);
+                              }
+                            }}
+                            className={`rounded-md px-1 py-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+                              confirmDeleteConvId === conv.id
+                                ? 'bg-rose-600 text-white'
+                                : 'p-1 text-zinc-400 hover:text-rose-500'
+                            }`}
+                            title={confirmDeleteConvId === conv.id ? '再次点击确认删除' : '删除会话'}
                           >
-                            <Trash2 className="h-3 w-3" />
+                            {confirmDeleteConvId === conv.id ? '确认' : <Trash2 className="h-3 w-3" />}
                           </button>
                         </div>
                       </>
@@ -738,16 +765,8 @@ export const App: React.FC = () => {
         <DesktopTitlebar
           title={activePageTitle}
           sidebarCollapsed={sidebarCollapsed}
-          isDark={isDark}
-          syncBusy={store.syncStatus.busy}
-          syncError={store.syncStatus.error}
-          lastSyncedAt={store.syncStatus.lastSyncedAt}
           onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
           onOpenPalette={() => setPaletteOpen(true)}
-          onQuickSync={handleQuickSync}
-          onToggleTheme={() =>
-            store.updateSettings((prev) => ({ ...prev, theme: isDark ? 'light' : 'dark' }))
-          }
           onMaximizedChange={setWindowMaximized}
         />
       )}
@@ -979,6 +998,7 @@ export const App: React.FC = () => {
                   onToggleStarMessage={store.toggleStarMessage}
                   onToggleConversationTag={store.toggleConversationTag}
                   onForkConversation={store.forkConversationFromMessage}
+                  onDeleteConversation={store.deleteConversation}
                   externalDraft={sharedDraft}
                   onConsumeExternalDraft={() => setSharedDraft(null)}
                 />
@@ -1051,6 +1071,7 @@ export const App: React.FC = () => {
                   onDeleteFlashcard={store.deleteFlashcard}
                   onImportAnki={(raw, deck) => store.importAnkiFlashcards(raw, deck)}
                   onToggleErrorMastered={store.toggleErrorMastered}
+                  onDeleteErrorNote={store.deleteErrorNote}
                   onAskExplainMistake={(prompt) => void store.sendMessage(prompt)}
                   onAddKnowledgeDoc={store.addKnowledgeDoc}
                   onDeleteKnowledgeDoc={store.deleteKnowledgeDoc}

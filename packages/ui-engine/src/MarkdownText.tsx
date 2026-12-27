@@ -65,7 +65,7 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
 
 export const MarkdownText: React.FC<MarkdownTextProps> = ({ content }) => {
   return (
-    <div className="forma-markdown prose prose-zinc max-w-none dark:prose-invert prose-p:my-2.5 prose-p:leading-[1.75] prose-p:text-[14.5px] prose-headings:tracking-[-0.02em] prose-headings:font-semibold prose-h2:text-base prose-h3:text-[15px] prose-h2:mt-5 prose-h2:mb-2 prose-h3:mt-4 prose-h3:mb-1.5 prose-ul:my-2.5 prose-ol:my-2.5 prose-li:my-1 prose-li:text-[14.5px] prose-blockquote:border-l-2 prose-blockquote:border-zinc-300 dark:prose-blockquote:border-zinc-700 prose-blockquote:bg-black/[0.02] dark:prose-blockquote:bg-white/[0.02] prose-blockquote:py-1 prose-blockquote:px-3.5 prose-blockquote:rounded-r-lg prose-pre:p-0 prose-pre:bg-transparent break-words">
+    <div className="forma-markdown min-w-0 max-w-none prose prose-zinc dark:prose-invert prose-p:my-2.5 prose-p:leading-[1.78] prose-p:text-[14.5px] prose-headings:tracking-[-0.02em] prose-headings:font-semibold prose-h2:text-[16px] prose-h3:text-[15px] prose-h2:mt-5 prose-h2:mb-2 prose-h3:mt-4 prose-h3:mb-1.5 prose-ul:my-2.5 prose-ol:my-2.5 prose-li:my-1 prose-li:text-[14.5px] prose-blockquote:border-l-2 prose-blockquote:border-zinc-300 dark:prose-blockquote:border-zinc-700 prose-blockquote:bg-transparent prose-blockquote:py-0.5 prose-blockquote:px-3.5 prose-pre:p-0 prose-pre:bg-transparent break-words overflow-x-hidden">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}

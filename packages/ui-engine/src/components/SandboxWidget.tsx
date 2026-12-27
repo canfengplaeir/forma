@@ -324,9 +324,8 @@ export const SandboxWidget: React.FC<Props> = ({
   return (
     <>
       <WidgetShell
-        title={data.title || '交互演示画布'}
-        badge={streaming ? '生成画布中...' : '离线安全沙箱'}
-        description="严格 CSP 隔离运行 · 支持实时交互与全屏沉浸体验"
+        title={data.title || '交互画布'}
+        badge={streaming ? '生成中...' : '交互沙箱'}
         icon={<Sparkles className="h-4 w-4" />}
         streaming={streaming}
         pinned={pinned}
