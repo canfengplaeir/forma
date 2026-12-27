@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { Check, Copy } from 'lucide-react';
+import { SYNTAX_TOKEN_CLASS, tokenizeCode } from './syntaxHighlight.js';
 
 interface MarkdownTextProps {
   content: string;
@@ -11,6 +12,7 @@ interface MarkdownTextProps {
 
 const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, code }) => {
   const [copied, setCopied] = useState(false);
+  const tokens = useMemo(() => tokenizeCode(code, language), [code, language]);
 
   const handleCopy = async () => {
     try {
@@ -45,7 +47,17 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
         </button>
       </div>
       <pre className="overflow-x-auto p-4 text-[12.5px] leading-relaxed font-mono m-0 bg-transparent">
-        <code>{code}</code>
+        <code>
+          {tokens.map((tok, idx) =>
+            tok.kind === 'plain' ? (
+              <React.Fragment key={idx}>{tok.text}</React.Fragment>
+            ) : (
+              <span key={idx} className={SYNTAX_TOKEN_CLASS[tok.kind]}>
+                {tok.text}
+              </span>
+            ),
+          )}
+        </code>
       </pre>
     </div>
   );

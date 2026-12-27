@@ -124,6 +124,7 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
   onOpenCanvas,
   onQuizMistake,
   onFlashcardRate,
+  onFlashcardsSaveAll,
   onPomodoroComplete,
   onAskFollowUp,
   pluginBridge,
@@ -194,6 +195,7 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
           onPinToggle={handlePin}
           onStateChange={(st) => onStateChange?.(segment.id, st)}
           onFlashcardRate={onFlashcardRate}
+          onFlashcardsSaveAll={onFlashcardsSaveAll}
         />,
       );
 
@@ -358,6 +360,7 @@ export const WidgetBlockRenderer: React.FC<SingleWidgetProps> = ({
             onOpenCanvas={onOpenCanvas}
             onQuizMistake={onQuizMistake}
             onFlashcardRate={onFlashcardRate}
+            onFlashcardsSaveAll={onFlashcardsSaveAll}
             onAskFollowUp={onAskFollowUp}
           />,
         );
@@ -432,6 +435,7 @@ export const IntelligentRenderer: React.FC<IntelligentRendererProps> = ({
   onOpenCanvas,
   onQuizMistake,
   onFlashcardRate,
+  onFlashcardsSaveAll,
   onPomodoroComplete,
   onAskFollowUp,
   pluginBridge,
@@ -460,6 +464,7 @@ export const IntelligentRenderer: React.FC<IntelligentRendererProps> = ({
               onOpenCanvas={onOpenCanvas}
               onQuizMistake={onQuizMistake}
               onFlashcardRate={onFlashcardRate}
+              onFlashcardsSaveAll={onFlashcardsSaveAll}
               onPomodoroComplete={onPomodoroComplete}
               onAskFollowUp={onAskFollowUp}
               pluginBridge={pluginBridge}

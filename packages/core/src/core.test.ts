@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDeepSeekChatPayload,
+  buildDynamicContextSummary,
+  buildPlainSystemPrompt,
   buildStaticSystemPrompt,
   buildStudyHeatmap,
   BUILTIN_STUDIO_THEMES,
@@ -631,5 +633,54 @@ describe('Studio Themes & Study Analytics (v0.4.0)', () => {
       }),
     );
     expect(parsed.tools?.[0]?.useServerProxy).toBe(true);
+  });
+
+  it('supports plain chat mode, custom instructions, and folds old history images (v1.1.0)', () => {
+    const plain = buildPlainSystemPrompt();
+    expect(plain).not.toContain('iui:checklist');
+
+    const dyn = buildDynamicContextSummary({
+      widgetStates: {},
+      errorNotes: [],
+      flashcards: [],
+      memories: [],
+      customInstructions: '回答请简洁，优先给出 TypeScript 代码',
+    });
+    expect(dyn).toContain('优先给出 TypeScript 代码');
+
+    const makeImgMsg = (id: string, name: string) => ({
+      id,
+      role: 'user' as const,
+      content: `看图 ${name}`,
+      attachments: [
+        {
+          id: `a-${id}`,
+          name,
+          mimeType: 'image/jpeg' as const,
+          dataUrl: 'data:image/jpeg;base64,AAA',
+        },
+      ],
+      createdAt: '2026-12-27T00:00:00Z',
+      updatedAt: '2026-12-27T00:00:00Z',
+    });
+
+    const payload = buildDeepSeekChatPayload({
+      config: {
+        providerId: 'deepseek',
+        apiKey: 'sk-test',
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-flash',
+        thinkingEnabled: false,
+        reasoningEffort: 'none',
+        temperature: 0.7,
+      },
+      systemPrompt: plain,
+      messages: [makeImgMsg('u1', 'old.jpg'), makeImgMsg('u2', 'mid.jpg'), makeImgMsg('u3', 'new.jpg')],
+    });
+    const apiMsgs = payload.messages as Array<{ role: string; content: unknown }>;
+    expect(typeof apiMsgs[1].content).toBe('string');
+    expect(String(apiMsgs[1].content)).toContain('old.jpg');
+    expect(Array.isArray(apiMsgs[2].content)).toBe(true);
+    expect(Array.isArray(apiMsgs[3].content)).toBe(true);
   });
 });

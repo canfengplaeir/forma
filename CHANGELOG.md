@@ -4,6 +4,13 @@ All notable releases of **Forma** (Open-Source Intelligent UI Personal Assistant
 
 ---
 
+## [1.1.0] — Calm Clarity UI Redesign & General-Purpose Chat Upgrade
+- **Plan B Minimalist Navigation (Chat-First)**: Removed mobile bottom tab dock for full-height distraction-free chat; promoted **工作台 / 学习库 / 插件与 MCP** to quiet sidebar utility links and tucked **设置 / 同步 / 主题** into a clean sidebar footer, with 1-click `← 返回对话` navigation.
+- **Level-1 Clean Composer, Level-2 Progressive Menus**: Distilled the 11-control composer bar down to 3 calm primary elements (`+` attach/prompt/knowledge menu, unified `Model & Mode` capsule popover, and Send), plus a serene time-of-day greeting welcome screen and clean `···` menus for conversation & message actions.
+- **General-Purpose AI Chat First**: Added **「智能按需」 vs 「纯净聊天」** (`chatUiMode: 'auto' | 'plain'`, zero widget schemas in plain mode for ultra-fast, low-token general & Ollama chat), **Global Custom Instructions**, **Lightweight Code Syntax Highlighting** (zero-dependency XSS-safe tokenizer), and **Smart Auto Conversation Titles**.
+- **Image Compression & History Image Folding**: Automatically compresses attached photos/screenshots client-side (max 1600px JPEG 0.82) and folds older image turns beyond the latest 2 turns to save bandwidth, storage, and tokens.
+- **Effortless Learning Micro-UX**: Added **Floating Text-Selection Bar** on assistant replies (追问 / 存闪卡 / 记记忆), one-click **「全部收入学习库」** button on `iui:flashcard`, inline **Flashcard Editing** in StudyView, and a clean 4-card **Sync Backend Selector** in Settings.
+
 ## [1.0.0] — Flagship Cross-Platform Release
 - **Mobile & PWA Polish**: Made conversation tag pills, Markdown Export, and Print/PDF accessible on Android & mobile viewports; synced Android status-bar `theme-color` live with the active Studio Theme; bumped PWA Service Worker cache (`forma-pwa-v2`) to guarantee fresh sculpted icons on upgrade.
 - **Shortcuts & Gestures Cheat Sheet**: Added quick-reference desktop shortcuts and Android gestures guide in Settings.

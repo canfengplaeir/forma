@@ -47,6 +47,11 @@ export interface WidgetActionCallbacks {
     rating: FsrsRating,
     sourceWidgetId: string,
   ) => void;
+  onFlashcardsSaveAll?: (
+    cards: RawFlashcardItem[],
+    deck: string,
+    sourceWidgetId: string,
+  ) => void;
   onPomodoroComplete?: (title: string, completedSessions: number) => void;
   onAskFollowUp?: (prompt: string) => void;
   pluginBridge?: PluginBridgeHost;

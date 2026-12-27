@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronLeft, ChevronRight, Layers, RotateCw } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronLeft, ChevronRight, Layers, RotateCw } from 'lucide-react';
 import type { FlashcardWidgetData, FlashcardWidgetState, FsrsRating } from '@forma/core';
 import type { RawFlashcardItem } from '../types.js';
 import { WidgetShell } from './WidgetShell.js';
@@ -17,6 +17,11 @@ interface Props {
     card: RawFlashcardItem,
     deck: string,
     rating: FsrsRating,
+    sourceWidgetId: string,
+  ) => void;
+  onFlashcardsSaveAll?: (
+    cards: RawFlashcardItem[],
+    deck: string,
     sourceWidgetId: string,
   ) => void;
 }
@@ -53,12 +58,14 @@ export const FlashcardWidget: React.FC<Props> = ({
   onPinToggle,
   onStateChange,
   onFlashcardRate,
+  onFlashcardsSaveAll,
 }) => {
   const cards = Array.isArray(data.cards)
     ? data.cards.filter((c) => c && c.id && c.front && c.back)
     : [];
   const deck = data.deck || data.title || '默认卡组';
   const [flipped, setFlipped] = useState(false);
+  const [savedAll, setSavedAll] = useState(false);
 
   const index = Math.min(state?.currentIndex ?? 0, Math.max(0, cards.length - 1));
   const ratings = state?.ratings ?? {};
@@ -99,6 +106,26 @@ export const FlashcardWidget: React.FC<Props> = ({
       streaming={streaming}
       pinned={pinned}
       onPinToggle={onPinToggle}
+      headerRight={
+        onFlashcardsSaveAll && cards.length > 0 && !streaming ? (
+          <button
+            type="button"
+            onClick={() => {
+              onFlashcardsSaveAll(cards, deck, widgetId);
+              setSavedAll(true);
+            }}
+            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              savedAll
+                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                : 'text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.07]'
+            }`}
+            title="将本组所有闪卡一键存入学习库，稍后按 FSRS 间隔复习"
+          >
+            {savedAll ? <Check className="h-3.5 w-3.5" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+            <span>{savedAll ? '已全部入库' : '全部收入学习库'}</span>
+          </button>
+        ) : undefined
+      }
     >
       {card ? (
         <div className="space-y-4">

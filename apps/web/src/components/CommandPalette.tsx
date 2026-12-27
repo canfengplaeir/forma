@@ -57,12 +57,14 @@ interface CommandPaletteProps {
   providerProfiles?: ProviderProfile[];
   isDark: boolean;
   thinkingEnabled: boolean;
+  chatUiMode?: 'auto' | 'plain';
   onNewChat: () => void;
   onLoadDemo: () => void;
   onSelectConversation: (id: string) => void;
   onNavigate: (tab: ActiveTab) => void;
   onToggleTheme: () => void;
   onToggleThinking: () => void;
+  onToggleChatUiMode?: () => void;
   onQuickSync: () => void;
   onRunPluginPrompt?: (prompt: string) => void;
   onInsertPromptTemplate?: (prompt: string) => void;
@@ -92,12 +94,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   providerProfiles = [],
   isDark,
   thinkingEnabled,
+  chatUiMode = 'auto',
   onNewChat,
   onLoadDemo,
   onSelectConversation,
   onNavigate,
   onToggleTheme,
   onToggleThinking,
+  onToggleChatUiMode,
   onQuickSync,
   onRunPluginPrompt,
   onInsertPromptTemplate,
@@ -142,6 +146,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <Brain className="h-4 w-4" />,
         run: onToggleThinking,
       },
+      ...(onToggleChatUiMode
+        ? [
+            {
+              id: 'toggle-ui-mode',
+              group: '快捷操作',
+              label:
+                chatUiMode === 'plain'
+                  ? '切换为「智能按需」模式（支持交互组件）'
+                  : '切换为「纯净聊天」模式（零组件，极速省 Token）',
+              hint: chatUiMode === 'plain' ? '当前：纯净' : '当前：智能按需',
+              icon: <Sparkles className="h-4 w-4" />,
+              run: onToggleChatUiMode,
+            },
+          ]
+        : []),
       {
         id: 'toggle-theme',
         group: '快捷操作',
@@ -175,14 +194,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'nav-study',
         group: '导航切换',
-        label: '前往：复习中心（FSRS 闪卡、错题本与知识库）',
+        label: '前往：学习库（FSRS 闪卡、错题本与知识库）',
         icon: <GraduationCap className="h-4 w-4" />,
         run: () => onNavigate('study'),
       },
       {
+        id: 'nav-plugins',
+        group: '导航切换',
+        label: '前往：插件与 MCP 扩展中心',
+        icon: <Puzzle className="h-4 w-4" />,
+        run: () => onNavigate('plugins'),
+      },
+      {
         id: 'nav-settings',
         group: '导航切换',
-        label: '前往：设置与插件中心',
+        label: '前往：设置',
         icon: <Settings className="h-4 w-4" />,
         run: () => onNavigate('settings'),
       },
@@ -249,6 +275,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     return [...core, ...pluginCmds, ...extraCmds];
   }, [
+    chatUiMode,
     isDark,
     onApplyProviderProfile,
     onInsertPromptTemplate,
@@ -258,6 +285,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onQuickSync,
     onRunPluginPrompt,
     onSelectThemePreset,
+    onToggleChatUiMode,
     onToggleTheme,
     onToggleThinking,
     promptTemplates,

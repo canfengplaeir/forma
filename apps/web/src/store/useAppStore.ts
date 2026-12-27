@@ -45,7 +45,38 @@ import { streamFormaChat } from '../services/chatService.js';
 import { buildActiveAgentToolsSpec, executeFormaAgentTool } from '../services/agentTools.js';
 import { isTauriRuntime, syncNativeObsidianVault } from '../services/tauriBridge.js';
 
-export type ActiveTab = 'chat' | 'workspace' | 'study' | 'settings';
+export type ActiveTab = 'chat' | 'workspace' | 'study' | 'plugins' | 'settings';
+
+function deriveSmartTitle(userText: string, assistantText: string, fallback: string): string {
+  const cleanUser = userText
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/^(请帮我|帮我|请问|请用.*?[：:])\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // If user sent a generic image/doc placeholder or overly verbose prompt, extract heading from AI reply
+  const isGeneric =
+    !cleanUser ||
+    cleanUser === '图像学习分析' ||
+    cleanUser.startsWith('文档学习：') ||
+    cleanUser.length > 42;
+
+  if (isGeneric && assistantText) {
+    const headingMatch = assistantText.match(/^#{1,3}\s+([^\n#*`]{2,26})/m);
+    if (headingMatch?.[1]) {
+      return headingMatch[1].trim().slice(0, 24);
+    }
+    const widgetTitle = assistantText.match(/"title"\s*:\s*"([^"]{2,24})"/);
+    if (widgetTitle?.[1]) {
+      return widgetTitle[1].trim().slice(0, 24);
+    }
+  }
+
+  if (cleanUser) {
+    return cleanUser.slice(0, 22);
+  }
+  return fallback.slice(0, 22);
+}
 
 export interface ToastItem {
   id: string;
@@ -472,6 +503,67 @@ export function useAppStore() {
       pushToast('已更新 FSRS 复习排期', 'success');
     },
     [persistWorkspace, pushToast, recordStudyActivity],
+  );
+
+  const saveAllWidgetFlashcards = useCallback(
+    (cards: RawFlashcardItem[], deck: string, sourceWidgetId: string) => {
+      if (cards.length === 0) return;
+      let addedCount = 0;
+      persistWorkspace((prev) => {
+        const nextCards = { ...prev.flashcards };
+        for (const card of cards) {
+          const stableId = `fc:${sourceWidgetId}:${card.id}`;
+          if (!nextCards[stableId] || nextCards[stableId].deletedAt) {
+            nextCards[stableId] = createFlashcardRecord({
+              id: stableId,
+              deck,
+              front: card.front,
+              back: card.back,
+              hint: card.hint,
+              sourceWidgetId,
+            });
+            addedCount += 1;
+          }
+        }
+        return { ...prev, flashcards: nextCards };
+      });
+      pushToast(
+        addedCount > 0
+          ? `已将 ${addedCount} 张闪卡收入「${deck}」学习库`
+          : `本组闪卡已在「${deck}」学习库中`,
+        'success',
+      );
+    },
+    [persistWorkspace, pushToast],
+  );
+
+  const updateFlashcard = useCallback(
+    (
+      cardId: string,
+      patch: { deck?: string; front?: string; back?: string; hint?: string },
+    ) => {
+      const now = new Date().toISOString();
+      persistWorkspace((prev) => {
+        const target = prev.flashcards[cardId];
+        if (!target) return prev;
+        return {
+          ...prev,
+          flashcards: {
+            ...prev.flashcards,
+            [cardId]: {
+              ...target,
+              deck: patch.deck?.trim() || target.deck,
+              front: patch.front?.trim() || target.front,
+              back: patch.back?.trim() || target.back,
+              hint: patch.hint !== undefined ? patch.hint.trim() || undefined : target.hint,
+              updatedAt: now,
+            },
+          },
+        };
+      });
+      pushToast('已更新闪卡内容', 'success');
+    },
+    [persistWorkspace, pushToast],
   );
 
   const reviewFlashcardById = useCallback(
@@ -1083,6 +1175,28 @@ export function useAppStore() {
           patchAssistant();
         }
       } finally {
+        // Auto-refine conversation title cleanly after the first assistant reply
+        if (accContent.trim() && historyForApi.length === 1) {
+          const firstUser = historyForApi[0];
+          const smartTitle = deriveSmartTitle(
+            firstUser?.content ?? '',
+            accContent,
+            firstUser?.content || '新对话',
+          );
+          if (smartTitle) {
+            persistWorkspace((prev) => {
+              const cur = prev.conversations[convId];
+              if (!cur || cur.messages.length > 2) return prev;
+              return {
+                ...prev,
+                conversations: {
+                  ...prev.conversations,
+                  [convId]: { ...cur, title: smartTitle },
+                },
+              };
+            });
+          }
+        }
         abortRef.current = null;
         setIsStreaming(false);
         flushWorkspaceSave();
@@ -1489,6 +1603,8 @@ export function useAppStore() {
     recordQuizMistake,
     toggleErrorMastered,
     rateWidgetFlashcard,
+    saveAllWidgetFlashcards,
+    updateFlashcard,
     reviewFlashcardById,
     deleteFlashcard,
     importAnkiFlashcards,

@@ -19,6 +19,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   language: 'zh-CN',
   connectionMode: 'standalone',
   activePersona: 'general',
+  chatUiMode: 'auto',
+  customInstructions: '',
   provider: {
     providerId: 'deepseek',
     apiKey: '',

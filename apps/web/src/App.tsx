@@ -1,19 +1,20 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowLeft,
   Check,
   Command,
   Download,
   GraduationCap,
   LayoutGrid,
   Menu,
-  MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
   Pin,
   Plus,
+  Puzzle,
   RefreshCw,
   Search,
   Settings,
@@ -39,6 +40,9 @@ const StudyView = lazy(() =>
 );
 const SettingsView = lazy(() =>
   import('./components/SettingsView.js').then((m) => ({ default: m.SettingsView })),
+);
+const PluginCenter = lazy(() =>
+  import('./components/PluginCenter.js').then((m) => ({ default: m.PluginCenter })),
 );
 import {
   isTauriDesktop,
@@ -105,7 +109,13 @@ export const App: React.FC = () => {
     void subscribeTauriTrayEvents({
       onNewChat: () => store.startNewConversation(),
       onNavigate: (tab) => {
-        if (tab === 'chat' || tab === 'workspace' || tab === 'study' || tab === 'settings') {
+        if (
+          tab === 'chat' ||
+          tab === 'workspace' ||
+          tab === 'study' ||
+          tab === 'plugins' ||
+          tab === 'settings'
+        ) {
           store.setActiveTab(tab);
         }
       },
@@ -137,7 +147,13 @@ export const App: React.FC = () => {
     if (!store.hydrated) return;
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
-    if (tabParam === 'chat' || tabParam === 'workspace' || tabParam === 'study' || tabParam === 'settings') {
+    if (
+      tabParam === 'chat' ||
+      tabParam === 'workspace' ||
+      tabParam === 'study' ||
+      tabParam === 'plugins' ||
+      tabParam === 'settings'
+    ) {
       store.setActiveTab(tabParam);
     }
 
@@ -277,10 +293,6 @@ export const App: React.FC = () => {
     () => Object.values(store.workspace.flashcards).filter((c) => isCardDue(c)).length,
     [store.workspace.flashcards],
   );
-  const unmasteredErrorsCount = useMemo(
-    () => Object.values(store.workspace.errorNotes).filter((e) => !e.deletedAt && !e.mastered).length,
-    [store.workspace.errorNotes],
-  );
   const activeErrorNotes = useMemo(
     () => Object.values(store.workspace.errorNotes).filter((e) => !e.deletedAt),
     [store.workspace.errorNotes],
@@ -319,31 +331,47 @@ export const App: React.FC = () => {
     }
   };
 
-  const navItems: Array<{ id: ActiveTab; label: string; icon: React.ReactNode; badge?: number }> = [
-    { id: 'chat', label: '对话', icon: <MessageSquare className="h-4 w-4" /> },
+  const enabledPluginCount = useMemo(
+    () => activeUserPlugins.filter((p) => p.enabled).length,
+    [activeUserPlugins],
+  );
+
+  const sidebarUtilityLinks: Array<{
+    id: ActiveTab;
+    label: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }> = [
     {
       id: 'workspace',
       label: '工作台',
-      icon: <LayoutGrid className="h-4 w-4" />,
+      icon: <LayoutGrid className="h-3.5 w-3.5" />,
       badge: activePinnedCount || undefined,
     },
     {
       id: 'study',
-      label: '复习',
-      icon: <GraduationCap className="h-4 w-4" />,
+      label: '学习库',
+      icon: <GraduationCap className="h-3.5 w-3.5" />,
       badge: dueCardsCount || undefined,
     },
-    { id: 'settings', label: '设置', icon: <Settings className="h-4 w-4" /> },
+    {
+      id: 'plugins',
+      label: '插件与 MCP',
+      icon: <Puzzle className="h-3.5 w-3.5" />,
+      badge: enabledPluginCount || undefined,
+    },
   ];
 
   const activePageTitle =
     store.activeTab === 'chat'
-      ? store.activeConversation?.title || '新建对话'
+      ? store.activeConversation?.title || '新对话'
       : store.activeTab === 'workspace'
-        ? '我的工作台'
+        ? '工作台'
         : store.activeTab === 'study'
-          ? '学习与复习中心'
-          : '设置与插件中心';
+          ? '学习库'
+          : store.activeTab === 'plugins'
+            ? '插件与 MCP'
+            : '设置';
 
   const renderSidebar = (isMobile = false) => (
     <div className="flex h-full flex-col bg-[var(--forma-sidebar)] border-r border-black/[0.06] dark:border-white/[0.065]">
@@ -413,9 +441,9 @@ export const App: React.FC = () => {
         )}
       </div>
 
-      {/* Primary Navigation with spring layoutId pill */}
-      <nav className="px-3 py-1.5 space-y-0.5">
-        {navItems.map((item) => {
+      {/* Plan B: Quiet utility links above conversation history (like ChatGPT/Claude) */}
+      <nav className="px-3 py-1 space-y-0.5">
+        {sidebarUtilityLinks.map((item) => {
           const active = store.activeTab === item.id;
           return (
             <button
@@ -425,25 +453,18 @@ export const App: React.FC = () => {
                 store.setActiveTab(item.id);
                 setMobileMenuOpen(false);
               }}
-              className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+              className={`relative flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 active
-                  ? 'text-zinc-900 dark:text-zinc-50'
-                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                  ? 'bg-white dark:bg-white/[0.08] text-zinc-900 dark:text-zinc-50 shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
+                  : 'text-zinc-600 hover:bg-black/[0.04] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.05] dark:hover:text-zinc-100'
               }`}
             >
-              {active && (
-                <motion.span
-                  layoutId={isMobile ? 'mobileDrawerNav' : 'desktopNavPill'}
-                  transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                  className="absolute inset-0 rounded-xl border border-black/[0.055] dark:border-white/[0.08] bg-white dark:bg-white/[0.075] shadow-[0_1px_3px_rgba(0,0,0,0.04)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                />
-              )}
-              <span className="relative z-10 flex items-center gap-2.5">
+              <span className="flex items-center gap-2.5">
                 {item.icon}
                 {item.label}
               </span>
               {item.badge !== undefined && (
-                <span className="relative z-10 rounded-full bg-black/[0.07] dark:bg-white/[0.12] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums">
+                <span className="rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-1.5 py-0.2 font-mono text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400">
                   {item.badge}
                 </span>
               )}
@@ -616,26 +637,8 @@ export const App: React.FC = () => {
         )}
       </div>
 
-      {/* Footer Status Chip, Sync, PWA Install & Theme */}
-      <div className="border-t border-black/[0.06] dark:border-white/[0.06] p-3 space-y-2">
-        {(dueCardsCount > 0 || unmasteredErrorsCount > 0) && (
-          <button
-            type="button"
-            onClick={() => {
-              store.setActiveTab('study');
-              setMobileMenuOpen(false);
-            }}
-            className="flex w-full items-center justify-between rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-white/75 dark:bg-white/[0.03] px-3 py-1.5 text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <GraduationCap className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
-              今日待复习
-            </span>
-            <span className="font-mono text-[10.5px] tabular-nums text-zinc-500 dark:text-zinc-400">
-              {dueCardsCount} 卡 · {unmasteredErrorsCount} 错题
-            </span>
-          </button>
-        )}
+      {/* Minimalist Bottom Utility Bar: Sync, Theme & Settings */}
+      <div className="border-t border-black/[0.06] dark:border-white/[0.06] p-2.5 space-y-2 safe-pb">
         {deferredInstallPrompt && (
           <button
             type="button"
@@ -643,54 +646,66 @@ export const App: React.FC = () => {
             className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
-            安装 Forma 到主屏幕
+            安装到主屏幕
           </button>
         )}
-        <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleQuickSync}
-          disabled={store.syncStatus.busy}
-          title={
-            store.syncStatus.error
-              ? `上次同步失败：${store.syncStatus.error}`
-              : store.syncStatus.lastSyncedAt
-                ? `上次同步：${new Date(store.syncStatus.lastSyncedAt).toLocaleTimeString()}`
-                : '同步工作区数据'
-          }
-          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.03] py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              store.syncStatus.busy
-                ? 'bg-sky-500 animate-ping'
-                : store.syncStatus.error
-                  ? 'bg-rose-500'
-                  : store.syncStatus.lastSyncedAt
-                    ? 'bg-emerald-500'
-                    : 'bg-zinc-400/60'
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              store.setActiveTab('settings');
+              setMobileMenuOpen(false);
+            }}
+            className={`inline-flex flex-1 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              store.activeTab === 'settings'
+                ? 'bg-white dark:bg-white/[0.08] text-zinc-900 dark:text-zinc-50 shadow-2xs'
+                : 'text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.045] dark:hover:bg-white/[0.06]'
             }`}
-          />
-          <RefreshCw className={`h-3.5 w-3.5 ${store.syncStatus.busy ? 'animate-spin' : ''}`} />
-          {canQuickSync
-            ? store.settings.autoSync.enabled
-              ? '自动同步'
-              : '同步数据'
-            : '配置同步'}
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            store.updateSettings((prev) => ({
-              ...prev,
-              theme: isDark ? 'light' : 'dark',
-            }))
-          }
-          className="rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.03] p-1.5 text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-          title="切换明暗主题"
-        >
-          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
+          >
+            <Settings className="h-3.5 w-3.5 shrink-0" />
+            <span>设置</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleQuickSync}
+            disabled={store.syncStatus.busy}
+            title={
+              store.syncStatus.error
+                ? `同步失败：${store.syncStatus.error}`
+                : store.syncStatus.lastSyncedAt
+                  ? `上次同步：${new Date(store.syncStatus.lastSyncedAt).toLocaleTimeString()}`
+                  : canQuickSync
+                    ? '立即同步数据'
+                    : '配置云同步'
+            }
+            className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-500 dark:text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-900 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100 transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${store.syncStatus.busy ? 'animate-spin' : ''}`} />
+            <span
+              className={`absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full ${
+                store.syncStatus.busy
+                  ? 'bg-sky-500 animate-ping'
+                  : store.syncStatus.error
+                    ? 'bg-rose-500'
+                    : store.syncStatus.lastSyncedAt
+                      ? 'bg-emerald-500'
+                      : 'bg-zinc-400/50'
+              }`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              store.updateSettings((prev) => ({
+                ...prev,
+                theme: isDark ? 'light' : 'dark',
+              }))
+            }
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-500 dark:text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-900 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100 transition-colors cursor-pointer"
+            title="切换明暗主题"
+          >
+            {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
         </div>
       </div>
     </div>
@@ -755,6 +770,7 @@ export const App: React.FC = () => {
         providerProfiles={store.settings.providerProfiles ?? []}
         isDark={isDark}
         thinkingEnabled={store.settings.provider.thinkingEnabled}
+        chatUiMode={store.settings.chatUiMode ?? 'auto'}
         onNewChat={store.startNewConversation}
         onLoadDemo={store.loadDemoShowcase}
         onSelectConversation={(id) => {
@@ -771,6 +787,16 @@ export const App: React.FC = () => {
             provider: { ...prev.provider, thinkingEnabled: !prev.provider.thinkingEnabled },
           }))
         }
+        onToggleChatUiMode={() => {
+          const nextMode = (store.settings.chatUiMode ?? 'auto') === 'plain' ? 'auto' : 'plain';
+          store.updateSettings((prev) => ({ ...prev, chatUiMode: nextMode }));
+          store.pushToast(
+            nextMode === 'plain'
+              ? '已切换为「纯净聊天」模式（零组件、极速省 Token）'
+              : '已切换为「智能按需」模式（需要时自动生成交互组件）',
+            'success',
+          );
+        }}
         onQuickSync={handleQuickSync}
         onRunPluginPrompt={(prompt) => void store.sendMessage(prompt)}
         onInsertPromptTemplate={(prompt) => {
@@ -840,32 +866,38 @@ export const App: React.FC = () => {
           </button>
         )}
 
-        {/* Mobile Top Glass Header */}
-        <header className="flex md:hidden items-center justify-between border-b border-black/[0.06] dark:border-white/[0.06] bg-[#F7F6F2]/88 dark:bg-[#0D0E12]/88 backdrop-blur-xl px-3 pb-2.5 safe-pt">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className="rounded-xl p-1.5 text-zinc-600 dark:text-zinc-300"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <span className="max-w-[60vw] truncate text-sm font-semibold tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
-            {store.activeTab === 'chat'
-              ? store.activeConversation?.title || 'Forma'
-              : store.activeTab === 'workspace'
-                ? '我的工作台'
-                : store.activeTab === 'study'
-                  ? '复习中心'
-                  : '设置与插件'}
+        {/* Mobile Top Glass Header (Chat-First, No Bottom Tab Clutter) */}
+        <header className="flex md:hidden items-center justify-between border-b border-black/[0.05] dark:border-white/[0.06] bg-[var(--forma-bg)]/90 backdrop-blur-xl px-3 pb-2.5 safe-pt">
+          {store.activeTab !== 'chat' ? (
+            <button
+              type="button"
+              onClick={() => store.setActiveTab('chat')}
+              className="inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>对话</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-xl p-1.5 text-zinc-600 dark:text-zinc-300"
+              aria-label="打开侧栏"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+          )}
+          <span className="max-w-[58vw] truncate text-sm font-semibold tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
+            {store.activeTab === 'chat' ? store.activeConversation?.title || 'Forma' : activePageTitle}
           </span>
           <div className="flex items-center gap-0.5">
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
               className="rounded-xl p-1.5 text-zinc-600 dark:text-zinc-300"
-              title="搜索与快捷命令"
+              title="搜索与命令"
             >
-              <Search className="h-4.5 w-4.5" />
+              <Search className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -877,6 +909,21 @@ export const App: React.FC = () => {
             </button>
           </div>
         </header>
+
+        {/* Desktop Subtle Return-to-Chat Strip on Secondary Views */}
+        {store.activeTab !== 'chat' && (
+          <div className="hidden md:flex items-center justify-between border-b border-black/[0.05] dark:border-white/[0.06] bg-[var(--forma-bg)]/84 backdrop-blur-xl px-6 py-2">
+            <button
+              type="button"
+              onClick={() => store.setActiveTab('chat')}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              返回对话
+            </button>
+            <span className="text-xs font-medium text-zinc-400">{activePageTitle}</span>
+          </div>
+        )}
 
         {/* Active View with crisp opacity crossfade (no persistent transform trapping fixed drawers) */}
         <main className="min-h-0 flex-1 overflow-hidden">
@@ -913,6 +960,11 @@ export const App: React.FC = () => {
                   onPinToggle={store.togglePinWidget}
                   onQuizMistake={store.recordQuizMistake}
                   onFlashcardRate={store.rateWidgetFlashcard}
+                  onFlashcardsSaveAll={store.saveAllWidgetFlashcards}
+                  onQuickSaveFlashcard={(front, back, deck) =>
+                    store.addFlashcardsBatch(deck || '划词摘录', [{ front, back }])
+                  }
+                  onQuickSaveMemory={(content) => store.addMemory(content, 'learning')}
                   onPomodoroComplete={(title, count) => {
                     store.recordStudyActivity('pomodoro', 1);
                     store.pushToast(`🍅 「${title}」已完成第 ${count} 轮专注，休息一下吧！`, 'success');
@@ -923,7 +975,6 @@ export const App: React.FC = () => {
                   }}
                   onNotify={(msg) => store.pushToast(msg, 'success')}
                   onOpenSettings={() => store.setActiveTab('settings')}
-                  onOpenStudy={() => store.setActiveTab('study')}
                   onToggleStarMessage={store.toggleStarMessage}
                   onToggleConversationTag={store.toggleConversationTag}
                   onForkConversation={store.forkConversationFromMessage}
@@ -994,6 +1045,7 @@ export const App: React.FC = () => {
                   onCreateFlashcard={(deck, front, back, hint) =>
                     store.addFlashcardsBatch(deck, [{ front, back, hint }])
                   }
+                  onUpdateFlashcard={store.updateFlashcard}
                   onDeleteFlashcard={store.deleteFlashcard}
                   onImportAnki={(raw, deck) => store.importAnkiFlashcards(raw, deck)}
                   onToggleErrorMastered={store.toggleErrorMastered}
@@ -1003,14 +1055,36 @@ export const App: React.FC = () => {
                 />
               )}
 
+              {store.activeTab === 'plugins' && (
+                <div className="h-full overflow-y-auto px-4 py-6 sm:px-8">
+                  <div className="mx-auto max-w-4xl pb-10">
+                    <PluginCenter
+                      settings={store.settings}
+                      pluginRegistry={formaPluginRegistry}
+                      userPlugins={activeUserPlugins}
+                      pluginSettings={store.workspace.pluginSettings ?? {}}
+                      mcpServers={Object.values(store.workspace.mcpServers ?? {})}
+                      pluginBridge={store.pluginBridge}
+                      isDark={isDark}
+                      onUpsertUserPlugin={store.upsertUserPlugin}
+                      onToggleUserPlugin={store.toggleUserPlugin}
+                      onDeleteUserPlugin={store.deleteUserPlugin}
+                      onUpdatePluginSetting={store.updatePluginSetting}
+                      onUpdatePluginSecret={store.updatePluginSecret}
+                      onUpsertMcpServer={store.upsertMcpServer}
+                      onToggleMcpServer={store.toggleMcpServer}
+                      onDeleteMcpServer={store.deleteMcpServer}
+                      onUpdateMcpSecret={store.updateMcpSecret}
+                    />
+                  </div>
+                </div>
+              )}
+
               {store.activeTab === 'settings' && (
                 <SettingsView
                   settings={store.settings}
                   workspace={store.workspace}
-                  pluginRegistry={formaPluginRegistry}
                   userPlugins={activeUserPlugins}
-                  pluginBridge={store.pluginBridge}
-                  isDark={isDark}
                   canInstallPwa={Boolean(deferredInstallPrompt)}
                   onInstallPwa={() => void triggerPwaInstall()}
                   syncStatus={store.syncStatus}
@@ -1019,15 +1093,6 @@ export const App: React.FC = () => {
                   onApplyProviderProfile={store.applyProviderProfile}
                   onDeleteProviderProfile={store.deleteProviderProfile}
                   onRunSync={(id) => void store.runSync(id)}
-                  onUpsertUserPlugin={store.upsertUserPlugin}
-                  onToggleUserPlugin={store.toggleUserPlugin}
-                  onDeleteUserPlugin={store.deleteUserPlugin}
-                  onUpdatePluginSetting={store.updatePluginSetting}
-                  onUpdatePluginSecret={store.updatePluginSecret}
-                  onUpsertMcpServer={store.upsertMcpServer}
-                  onToggleMcpServer={store.toggleMcpServer}
-                  onDeleteMcpServer={store.deleteMcpServer}
-                  onUpdateMcpSecret={store.updateMcpSecret}
                   onImportJson={store.importWorkspaceJson}
                 />
               )}
@@ -1035,40 +1100,6 @@ export const App: React.FC = () => {
             </motion.div>
           </AnimatePresence>
         </main>
-
-        {/* Android / Mobile Bottom Glass Dock */}
-        <nav className="flex md:hidden items-center justify-around border-t border-black/[0.06] dark:border-white/[0.07] bg-white/90 dark:bg-[#0E1015]/92 backdrop-blur-xl pt-1.5 safe-pb">
-          {navItems.map((item) => {
-            const active = store.activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => store.setActiveTab(item.id)}
-                className={`relative flex flex-col items-center gap-0.5 rounded-xl px-4 py-1 text-[11px] font-medium transition-colors ${
-                  active
-                    ? 'text-zinc-900 dark:text-white'
-                    : 'text-zinc-400 dark:text-zinc-500'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="mobileBottomPill"
-                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                    className="absolute -top-1.5 h-0.5 w-6 rounded-full bg-zinc-900 dark:bg-white"
-                  />
-                )}
-                {item.icon}
-                <span>{item.label}</span>
-                {item.badge !== undefined && (
-                  <span className="absolute top-0 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-zinc-900 dark:bg-sky-400 px-1 font-mono text-[9px] font-bold text-white dark:text-zinc-950">
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
       </div>
       </div>
     </div>

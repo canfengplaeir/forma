@@ -1,5 +1,6 @@
 import {
   buildDynamicContextSummary,
+  buildPlainSystemPrompt,
   buildStaticSystemPrompt,
   retrieveKnowledgePassages,
   streamOpenAICompatibleChat,
@@ -49,10 +50,13 @@ export async function* streamFormaChat(params: RunChatParams): AsyncIterable<Str
       snippet: p.systemPromptSnippet!,
     }));
 
-  const systemPrompt = buildStaticSystemPrompt(
-    [...(pluginRegistry?.listComponentPlugins() ?? []), ...userEnabledPlugins],
-    extraPluginDirectives,
-  );
+  const isPlainMode = settings.chatUiMode === 'plain';
+  const systemPrompt = isPlainMode
+    ? buildPlainSystemPrompt(extraPluginDirectives)
+    : buildStaticSystemPrompt(
+        [...(pluginRegistry?.listComponentPlugins() ?? []), ...userEnabledPlugins],
+        extraPluginDirectives,
+      );
 
   const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
   const knowledgeDocs = Object.values(workspace.knowledgeDocs ?? {});
@@ -65,11 +69,12 @@ export async function* streamFormaChat(params: RunChatParams): AsyncIterable<Str
       : undefined;
 
   const dynamicContext = buildDynamicContextSummary({
-    widgetStates: workspace.widgetStates,
-    errorNotes: Object.values(workspace.errorNotes),
-    flashcards: Object.values(workspace.flashcards),
+    widgetStates: isPlainMode ? {} : workspace.widgetStates,
+    errorNotes: isPlainMode ? [] : Object.values(workspace.errorNotes),
+    flashcards: isPlainMode ? [] : Object.values(workspace.flashcards),
     memories: Object.values(workspace.memories),
     activePersona: settings.activePersona,
+    customInstructions: settings.customInstructions,
     retrievedKnowledge,
   });
 

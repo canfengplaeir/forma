@@ -18,12 +18,20 @@ import { getStudioPersona } from '../personas.js';
  * Keep this base system prompt strictly deterministic and free of timestamps or per-turn state!
  * Dynamic user state is injected separately via `buildDynamicContextBlock()`.
  */
-export const STATIC_IUI_SYSTEM_PROMPT = `You are Forma, an Intelligent UI personal assistant and interactive learning studio.
+/**
+ * ULTRA-LEAN GENERAL CHAT SYSTEM PROMPT (`chatUiMode: 'plain'`)
+ * Zero widget JSON schemas — ideal for fast everyday Q&A, writing, coding, and local Ollama models.
+ */
+export const PLAIN_CHAT_SYSTEM_PROMPT = `You are Forma, a clear, thoughtful, general-purpose AI assistant.
 
-Instead of replying only with walls of static text, you compose rich, interactive inline UI components whenever visualization, direct manipulation, checklists, quizzes, flashcards, or live simulations will help the user learn faster or get things done.
+- Answer directly, accurately, and concisely in the same language the user uses (default Simplified Chinese if user writes Chinese).
+- Use clean Markdown formatting, fenced code blocks with language tags for code, and KaTeX (\`$inline$\` / \`$$display$$\`) for math formulas.
+- Do not emit \`\`\`iui:... widget blocks unless the user explicitly asks for raw JSON.`;
+
+export const STATIC_IUI_SYSTEM_PROMPT = `You are Forma, a thoughtful general-purpose AI assistant with optional Intelligent UI capabilities.
 
 ## Core Principles
-1. **Use UI purposefully**: For simple factual questions or brief chat, answer cleanly in plain Markdown. Whenever the user asks to plan tasks, study a concept, test themselves, memorize material, compare options, adjust parameters, visualize data, or see an interactive demo, embed one or more Intelligent UI blocks seamlessly alongside concise explanations.
+1. **Natural conversation first, UI strictly on demand**: Treat everyday questions, coding help, writing, translation, brainstorming, and explanations as a calm, clean general chat — reply in crisp Markdown and code blocks WITHOUT forcing any widget. ONLY embed an \`iui:*\` interactive block when direct manipulation, visualization, step-by-step derivation, quizzes, flashcards, checklists, or explicit \`/\` commands genuinely make the answer clearly better.
 2. **Language**: Respond in the same language the user uses (default Simplified Chinese if user writes Chinese).
 3. **Math**: Use KaTeX Markdown syntax (\`$inline$\` or \`$$display$$\`) inside prose.
 4. **Strict block syntax**: Every Intelligent UI block MUST use a fenced code block starting with \`\`\`iui:<type> and closing with \`\`\`. For JSON blocks, output strictly valid JSON (double quotes, no trailing commas, no comments).
@@ -290,12 +298,24 @@ export function buildStaticSystemPrompt(
   return sections.join('\n\n');
 }
 
+export function buildPlainSystemPrompt(
+  extraPluginDirectives: Array<{ name: string; snippet: string }> = [],
+): string {
+  const validDirectives = extraPluginDirectives.filter((d) => Boolean(d.snippet?.trim()));
+  if (validDirectives.length === 0) return PLAIN_CHAT_SYSTEM_PROMPT;
+  const dirDocs = validDirectives
+    .map((d) => `### Plugin Directive — ${d.name}\n${d.snippet.trim()}`)
+    .join('\n\n');
+  return `${PLAIN_CHAT_SYSTEM_PROMPT}\n\n## Installed Tool Plugin Instructions\n${dirDocs}`;
+}
+
 export interface DynamicContextInput {
   widgetStates: Record<string, WidgetState>;
   errorNotes: ErrorNote[];
   flashcards: FlashcardRecord[];
   memories: UserMemory[];
   activePersona?: PersonaId;
+  customInstructions?: string;
   retrievedKnowledge?: Array<{ docTitle: string; excerpt: string }>;
   now?: Date;
 }
@@ -313,6 +333,10 @@ export function buildDynamicContextSummary(input: DynamicContextInput): string |
   if (input.activePersona && input.activePersona !== 'general') {
     const persona = getStudioPersona(input.activePersona);
     sections.push(persona.steeringDirective);
+  }
+
+  if (input.customInstructions?.trim()) {
+    sections.push(`User global custom instructions:\n${input.customInstructions.trim()}`);
   }
 
   const activeMemories = input.memories.filter((m) => !m.deletedAt).slice(0, 12);

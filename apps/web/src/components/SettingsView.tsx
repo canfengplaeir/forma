@@ -12,7 +12,6 @@ import {
   Layers,
   Monitor,
   Plus,
-  Puzzle,
   RefreshCw,
   Server,
   Sliders,
@@ -28,15 +27,11 @@ import {
   DEEPSEEK_DEFAULT_BASE_URL,
   DEEPSEEK_MODELS,
   type AppSettings,
-  type McpServerConfig,
-  type PluginRegistry,
   type StudioThemePreset,
   type UserComponentPlugin,
   type WorkspaceSnapshot,
 } from '@forma/core';
-import type { PluginBridgeHost } from '@forma/ui-engine';
 import { MobileConnectPanel } from './MobileConnectPanel.js';
-import { PluginCenter } from './PluginCenter.js';
 import {
   getTauriRuntimeInfo,
   inspectNativeObsidianVault,
@@ -52,10 +47,7 @@ import { obsidianSyncPlugin } from '@forma/plugin-sync-obsidian';
 interface SettingsViewProps {
   settings: AppSettings;
   workspace: WorkspaceSnapshot;
-  pluginRegistry: PluginRegistry;
   userPlugins: UserComponentPlugin[];
-  pluginBridge?: PluginBridgeHost;
-  isDark?: boolean;
   canInstallPwa?: boolean;
   onInstallPwa?: () => void;
   syncStatus: { busy: boolean; message?: string; error?: string; lastSyncedAt?: string };
@@ -64,23 +56,11 @@ interface SettingsViewProps {
   onApplyProviderProfile?: (profileId: string) => void;
   onDeleteProviderProfile?: (profileId: string) => void;
   onRunSync: (pluginId: 'sync-server' | 'sync-git' | 'sync-webdav' | 'sync-obsidian') => void;
-  onUpsertUserPlugin: (plugin: Omit<UserComponentPlugin, 'createdAt' | 'updatedAt'>) => void;
-  onToggleUserPlugin: (id: string) => void;
-  onDeleteUserPlugin: (id: string) => void;
-  onUpdatePluginSetting: (
-    pluginId: string,
-    key: string,
-    value: string | number | boolean,
-  ) => void;
-  onUpdatePluginSecret: (pluginId: string, key: string, value: string) => void;
-  onUpsertMcpServer: (server: Omit<McpServerConfig, 'createdAt' | 'updatedAt'>) => void;
-  onToggleMcpServer: (id: string) => void;
-  onDeleteMcpServer: (id: string) => void;
-  onUpdateMcpSecret: (serverId: string, token: string) => void;
   onImportJson: (raw: string) => void;
 }
 
-type SettingsSection = 'model' | 'sync' | 'mobile' | 'plugins' | 'general';
+type SettingsSection = 'model' | 'sync' | 'mobile' | 'general';
+type SyncBackendTab = 'server' | 'git' | 'webdav' | 'obsidian';
 
 const PROVIDER_PRESETS: Array<{
   label: string;
@@ -117,10 +97,7 @@ const PROVIDER_PRESETS: Array<{
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   workspace,
-  pluginRegistry,
   userPlugins,
-  pluginBridge,
-  isDark = false,
   canInstallPwa = false,
   onInstallPwa,
   syncStatus,
@@ -129,18 +106,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onApplyProviderProfile,
   onDeleteProviderProfile,
   onRunSync,
-  onUpsertUserPlugin,
-  onToggleUserPlugin,
-  onDeleteUserPlugin,
-  onUpdatePluginSetting,
-  onUpdatePluginSecret,
-  onUpsertMcpServer,
-  onToggleMcpServer,
-  onDeleteMcpServer,
-  onUpdateMcpSecret,
   onImportJson,
 }) => {
   const [section, setSection] = useState<SettingsSection>('model');
+  const [activeSyncTab, setActiveSyncTab] = useState<SyncBackendTab>(() =>
+    settings.gitSync.enabled
+      ? 'git'
+      : settings.webdavSync.enabled
+        ? 'webdav'
+        : settings.obsidianSync.enabled
+          ? 'obsidian'
+          : 'server',
+  );
   const [tauriInfo, setTauriInfo] = useState<TauriRuntimeInfo | null>(null);
 
   useEffect(() => {
@@ -206,9 +183,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const tabs: Array<{ id: SettingsSection; label: string; icon: React.ReactNode }> = [
     { id: 'model', label: '模型引擎', icon: <KeyRound className="h-3.5 w-3.5" /> },
     { id: 'sync', label: '云同步', icon: <Cloud className="h-3.5 w-3.5" /> },
-    { id: 'mobile', label: '手机端', icon: <Smartphone className="h-3.5 w-3.5" /> },
-    { id: 'plugins', label: '插件中心', icon: <Puzzle className="h-3.5 w-3.5" /> },
-    { id: 'general', label: '外观与备份', icon: <Sliders className="h-3.5 w-3.5" /> },
+    { id: 'mobile', label: '手机配对', icon: <Smartphone className="h-3.5 w-3.5" /> },
+    { id: 'general', label: '通用与外观', icon: <Sliders className="h-3.5 w-3.5" /> },
   ];
 
   const inputCls =
@@ -220,10 +196,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
-              设置与插件中心
+              设置
             </h1>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              配置 DeepSeek V4 / V4.1 引擎，以及自建 IPv6 服务、Git 与 WebDAV 跨端同步插件。
+              配置模型接口、全局指令、跨端云同步与外观主题。
             </p>
           </div>
 
@@ -649,7 +625,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
             </section>
 
+            {/* Clean Sync Provider Picker (only displays selected backend form) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {(
+                [
+                  {
+                    id: 'server',
+                    label: '自建 IPv6 服务',
+                    sub: '云服 / 家用电脑',
+                    configured: Boolean(settings.serverSync.serverUrl.trim()),
+                    icon: <Server className="h-3.5 w-3.5" />,
+                  },
+                  {
+                    id: 'git',
+                    label: 'Git 仓库',
+                    sub: 'GitHub / 本机 Git',
+                    configured: Boolean(settings.gitSync.enabled),
+                    icon: <GitBranch className="h-3.5 w-3.5" />,
+                  },
+                  {
+                    id: 'webdav',
+                    label: 'WebDAV 云盘',
+                    sub: '坚果云 / Alist',
+                    configured: Boolean(settings.webdavSync.enabled),
+                    icon: <HardDrive className="h-3.5 w-3.5" />,
+                  },
+                  {
+                    id: 'obsidian',
+                    label: 'Obsidian 库',
+                    sub: '本地 .md 双向',
+                    configured: Boolean(settings.obsidianSync.enabled),
+                    icon: <BookMarked className="h-3.5 w-3.5" />,
+                  },
+                ] as const
+              ).map((item) => {
+                const active = activeSyncTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveSyncTab(item.id)}
+                    className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all cursor-pointer ${
+                      active
+                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 shadow-xs'
+                        : 'border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] text-zinc-700 dark:text-zinc-200 hover:border-black/[0.16] dark:hover:border-white/[0.18]'
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      {item.icon}
+                      {item.configured && (
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            active ? 'bg-emerald-400 dark:bg-emerald-600' : 'bg-emerald-500'
+                          }`}
+                        />
+                      )}
+                    </div>
+                    <div className="mt-2 text-xs font-semibold">{item.label}</div>
+                    <div className={`text-[10px] mt-0.5 ${active ? 'opacity-75' : 'text-zinc-400'}`}>
+                      {item.sub}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Plugin 1: Self-hosted Server (IPv6 / Cloud VPS) */}
+            {activeSyncTab === 'server' && (
             <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-4 shadow-xs">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
@@ -755,8 +797,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               )}
             </section>
+            )}
 
             {/* Plugin 2: Git Sync */}
+            {activeSyncTab === 'git' && (
             <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-4 shadow-xs">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
@@ -894,8 +938,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               )}
             </section>
+            )}
 
             {/* Plugin 3: WebDAV Sync (Jianguoyun / Nextcloud / Alist) */}
+            {activeSyncTab === 'webdav' && (
             <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-4 shadow-xs">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-sky-400">
@@ -1000,8 +1046,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               )}
             </section>
+            )}
 
             {/* Plugin 4: Obsidian / Local Markdown Vault Sync */}
+            {activeSyncTab === 'obsidian' && (
             <section className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-4 shadow-xs">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400">
@@ -1121,6 +1169,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               )}
             </section>
+            )}
           </motion.div>
         )}
 
@@ -1135,30 +1184,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </motion.div>
         )}
 
-        {/* SECTION: PLUGINS */}
-        {section === 'plugins' && (
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-            <PluginCenter
-              settings={settings}
-              pluginRegistry={pluginRegistry}
-              userPlugins={userPlugins}
-              pluginSettings={workspace.pluginSettings ?? {}}
-              mcpServers={Object.values(workspace.mcpServers ?? {})}
-              pluginBridge={pluginBridge}
-              isDark={isDark}
-              onUpsertUserPlugin={onUpsertUserPlugin}
-              onToggleUserPlugin={onToggleUserPlugin}
-              onDeleteUserPlugin={onDeleteUserPlugin}
-              onUpdatePluginSetting={onUpdatePluginSetting}
-              onUpdatePluginSecret={onUpdatePluginSecret}
-              onUpsertMcpServer={onUpsertMcpServer}
-              onToggleMcpServer={onToggleMcpServer}
-              onDeleteMcpServer={onDeleteMcpServer}
-              onUpdateMcpSecret={onUpdateMcpSecret}
-            />
-          </motion.div>
-        )}
-
         {/* SECTION: GENERAL */}
         {section === 'general' && (
           <motion.section
@@ -1166,7 +1191,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             animate={{ opacity: 1, y: 0 }}
             className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#16181D] p-5 space-y-5 shadow-xs"
           >
+            {/* Global Custom Instructions (like ChatGPT Custom Instructions) */}
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                自定义全局指令（Custom Instructions）
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                类似 ChatGPT 自定义指令，用于设定你偏好的语言风格、职业背景或输出格式（在智能与纯净模式均生效，且不破坏 DeepSeek 前缀缓存）。
+              </p>
+              <textarea
+                rows={3}
+                value={settings.customInstructions ?? ''}
+                onChange={(e) =>
+                  onUpdateSettings((prev) => ({ ...prev, customInstructions: e.target.value }))
+                }
+                placeholder="例如：回答尽量直接精炼、少废话；代码默认使用 TypeScript 严格模式；遇到英文专有名词附带中文注释..."
+                className={`${inputCls} mt-2.5 leading-relaxed`}
+              />
+            </div>
+
             {/* Native Tauri v2 Runtime Status Banner */}
+            <div className="border-t border-black/[0.06] dark:border-white/[0.07] pt-5">
             <div className="rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.025] p-4">
               <div className="flex items-center gap-2.5">
                 <Monitor className="h-4 w-4 text-blue-600 dark:text-sky-400 shrink-0" />
@@ -1192,6 +1237,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   执行 <code className="font-mono">npm run dev:tauri</code> 体验 Windows 原生托盘、Alt+Space 全局呼出、系统通知与免服务直连 Obsidian。
                 </p>
               )}
+            </div>
             </div>
 
             <div>

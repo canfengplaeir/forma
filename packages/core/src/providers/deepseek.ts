@@ -55,8 +55,16 @@ export function buildDeepSeekChatPayload(request: StreamChatRequest): Record<str
     content: systemPrompt,
   });
 
-  // 2. Conversation turns
+  // 2. Conversation turns (keep full Base64 images only on the latest 2 image-bearing turns to save bandwidth & tokens)
   const history = messages.filter((m) => m.role === 'user' || m.role === 'assistant');
+  const imageTurnIndices: number[] = [];
+  for (let i = 0; i < history.length; i++) {
+    const m = history[i];
+    if (m.role === 'user' && m.attachments && m.attachments.length > 0) {
+      imageTurnIndices.push(i);
+    }
+  }
+  const activeImageTurnSet = new Set(imageTurnIndices.slice(-2));
 
   for (let i = 0; i < history.length; i++) {
     const msg = history[i];
@@ -80,9 +88,14 @@ export function buildDeepSeekChatPayload(request: StreamChatRequest): Record<str
               )
               .join('')
           : '';
-      const fullText = `${msg.content}${textDocBlock}`;
-      const hasImages = allowVision && msg.attachments && msg.attachments.length > 0;
-      if (hasImages) {
+      const hasImages = Boolean(msg.attachments && msg.attachments.length > 0);
+      const keepImagesInline = allowVision && hasImages && activeImageTurnSet.has(i);
+      const foldedImageNote =
+        hasImages && !keepImagesInline
+          ? `\n\n[历史图片附件已折叠：${msg.attachments!.map((a) => a.name).join('、')}]`
+          : '';
+      const fullText = `${msg.content}${textDocBlock}${foldedImageNote}`;
+      if (keepImagesInline) {
         const parts: Record<string, unknown>[] = [];
         if (fullText.trim().length > 0) {
           parts.push({ type: 'text', text: fullText });

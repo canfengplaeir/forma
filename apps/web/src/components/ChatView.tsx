@@ -1,37 +1,37 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowDown,
   ArrowUp,
   BookMarked,
   BookOpen,
+  BookmarkPlus,
   Brain,
   Camera,
   Check,
   ChevronDown,
   Copy,
-  Cpu,
   Download,
   FileText,
   GitBranch,
-  GraduationCap,
   ImagePlus,
   Layers,
   Mic,
   MicOff,
+  MoreHorizontal,
   PanelRightClose,
   Paperclip,
   Pencil,
+  Plus,
   Printer,
   RefreshCw,
   Settings,
-  SlidersHorizontal,
   Sparkles,
   Square,
   Star,
   Tag,
   Upload,
-  Wand2,
   Wrench,
   X,
 } from 'lucide-react';
@@ -43,6 +43,7 @@ import {
   STUDIO_PERSONAS,
   type AppSettings,
   type ChatMessage,
+  type ChatUiMode,
   type Conversation,
   type ErrorNote,
   type FsrsRating,
@@ -63,7 +64,6 @@ import {
   type RawFlashcardItem,
 } from '@forma/ui-engine';
 import { parseStudyFile } from '../services/fileParser.js';
-import { GlassSelect } from './GlassSelect.js';
 import { FormaLogo } from './FormaLogo.js';
 
 interface ChatViewProps {
@@ -98,10 +98,16 @@ interface ChatViewProps {
     rating: FsrsRating,
     sourceWidgetId: string,
   ) => void;
+  onFlashcardsSaveAll?: (
+    cards: RawFlashcardItem[],
+    deck: string,
+    sourceWidgetId: string,
+  ) => void;
+  onQuickSaveFlashcard?: (front: string, back: string, deck?: string) => void;
+  onQuickSaveMemory?: (content: string) => void;
   onPomodoroComplete?: (title: string, completedSessions: number) => void;
   onNotify?: (msg: string) => void;
   onOpenSettings?: () => void;
-  onOpenStudy?: () => void;
   onToggleStarMessage?: (convId: string, msgId: string) => void;
   onToggleConversationTag?: (convId: string, tag: string) => void;
   onForkConversation?: (convId: string, msgId: string) => void;
@@ -137,7 +143,7 @@ const SLASH_COMMANDS = [
   {
     cmd: '/steps',
     title: '分步防剧透推导',
-    desc: '像导师一样按步骤逐步解锁思路与公式',
+    desc: '按步骤逐步解锁思路与公式',
     prefix: '请用分步交互推导（iui:steps）带我一步步理解：',
   },
   {
@@ -178,6 +184,119 @@ const SLASH_COMMANDS = [
   },
 ];
 
+function getTimeGreeting(): string {
+  const h = new Date().getHours();
+  if (h < 6) return '夜深了';
+  if (h < 11) return '早上好';
+  if (h < 14) return '中午好';
+  if (h < 18) return '下午好';
+  return '晚上好';
+}
+
+function hasSpeechRecognitionSupport(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as {
+    SpeechRecognition?: unknown;
+    webkitSpeechRecognition?: unknown;
+  };
+  return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+}
+
+/**
+ * Automatically compresses large photos/screenshots on the client via an offscreen canvas
+ * (max edge 1600px, JPEG 0.82) to prevent multi-megabyte Base64 bloat in local DB & cloud sync.
+ */
+async function fileToImageAttachment(file: File): Promise<ImageAttachment> {
+  const allowed: ImageAttachment['mimeType'][] = [
+    'image/jpeg',
+    'image/png',
+    'image/gif',
+    'image/webp',
+  ];
+  const fallbackMime: ImageAttachment['mimeType'] = allowed.includes(
+    file.type as ImageAttachment['mimeType'],
+  )
+    ? (file.type as ImageAttachment['mimeType'])
+    : 'image/png';
+
+  const readRaw = () =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+
+  // Preserve small images & GIFs directly without re-encoding
+  if (file.type === 'image/gif' || file.size <= 220_000) {
+    const dataUrl = await readRaw();
+    return {
+      id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: file.name || 'image.png',
+      mimeType: fallbackMime,
+      dataUrl,
+      sizeBytes: file.size,
+    };
+  }
+
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = objectUrl;
+    });
+    URL.revokeObjectURL(objectUrl);
+
+    const maxEdge = 1600;
+    const scale = Math.min(1, maxEdge / Math.max(img.width || 1, img.height || 1));
+    const targetW = Math.max(1, Math.round(img.width * scale));
+    const targetH = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      const compressed = canvas.toDataURL('image/jpeg', 0.82);
+      const approxBytes = Math.round((compressed.length * 3) / 4);
+      return {
+        id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: file.name || 'photo.jpg',
+        mimeType: 'image/jpeg',
+        dataUrl: compressed,
+        sizeBytes: approxBytes,
+      };
+    }
+  } catch {
+    // Fallback to raw data URL if canvas compression is unavailable
+  }
+
+  const dataUrl = await readRaw();
+  return {
+    id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: file.name || 'screenshot.png',
+    mimeType: fallbackMime,
+    dataUrl,
+    sizeBytes: file.size,
+  };
+}
+
+async function fileToTextAttachment(file: File): Promise<TextFileAttachment> {
+  const parsed = await parseStudyFile(file);
+  return {
+    id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: file.name,
+    mimeType: file.type || 'text/plain',
+    textContent: parsed.content.slice(0, 80_000),
+    sizeBytes: file.size,
+  };
+}
+
 const ReasoningAccordion: React.FC<{
   text: string;
   durationMs?: number;
@@ -190,7 +309,7 @@ const ReasoningAccordion: React.FC<{
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.03] dark:hover:bg-white/[0.03] transition-colors cursor-pointer"
+        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.03] dark:hover:bg-white/[0.03] transition-colors cursor-pointer"
       >
         <span className="relative flex h-5 w-5 items-center justify-center rounded-lg bg-black/[0.05] dark:bg-white/[0.07]">
           <Brain className="h-3.5 w-3.5 text-zinc-700 dark:text-sky-300" />
@@ -200,10 +319,10 @@ const ReasoningAccordion: React.FC<{
         </span>
         <span className="tabular-nums">
           {streaming
-            ? '深度思考推理中...'
+            ? '深度思考中...'
             : durationMs
-              ? `深度思考完成 · ${(durationMs / 1000).toFixed(1)}s`
-              : '展开深度思考过程'}
+              ? `已思考 ${(durationMs / 1000).toFixed(1)}s`
+              : '查看思考过程'}
         </span>
         <motion.span
           animate={{ rotate: open ? 180 : 0 }}
@@ -233,44 +352,6 @@ const ReasoningAccordion: React.FC<{
   );
 };
 
-async function fileToImageAttachment(file: File): Promise<ImageAttachment> {
-  const allowed: ImageAttachment['mimeType'][] = [
-    'image/jpeg',
-    'image/png',
-    'image/gif',
-    'image/webp',
-  ];
-  const mime = allowed.includes(file.type as ImageAttachment['mimeType'])
-    ? (file.type as ImageAttachment['mimeType'])
-    : 'image/png';
-
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-
-  return {
-    id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    name: file.name || 'screenshot.png',
-    mimeType: mime,
-    dataUrl,
-    sizeBytes: file.size,
-  };
-}
-
-async function fileToTextAttachment(file: File): Promise<TextFileAttachment> {
-  const parsed = await parseStudyFile(file);
-  return {
-    id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    name: file.name,
-    mimeType: file.type || 'text/plain',
-    textContent: parsed.content.slice(0, 80_000),
-    sizeBytes: file.size,
-  };
-}
-
 export const ChatView: React.FC<ChatViewProps> = ({
   conversation,
   settings,
@@ -294,10 +375,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onPinToggle,
   onQuizMistake,
   onFlashcardRate,
+  onFlashcardsSaveAll,
+  onQuickSaveFlashcard,
+  onQuickSaveMemory,
   onPomodoroComplete,
   onNotify,
   onOpenSettings,
-  onOpenStudy,
   onToggleStarMessage,
   onToggleConversationTag,
   onForkConversation,
@@ -305,7 +388,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onConsumeExternalDraft,
 }) => {
   const [input, setInput] = useState('');
-  const [dismissedSetupBanner, setDismissedSetupBanner] = useState(false);
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
   const [textAttachments, setTextAttachments] = useState<TextFileAttachment[]>([]);
   const [dragOver, setDragOver] = useState(false);
@@ -315,11 +397,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
   const [listening, setListening] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
-  const [promptLibOpen, setPromptLibOpen] = useState(false);
+
+  // Clean secondary popovers (only 1 open at a time)
+  const [openMenu, setOpenMenu] = useState<'attach' | 'prompts' | 'model' | 'conv' | null>(null);
+  const [openMsgMenuId, setOpenMsgMenuId] = useState<string | null>(null);
+
+  // Text-selection floating mini-bar for effortless learning & follow-up
+  const [selectionBar, setSelectionBar] = useState<{
+    text: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
   const [canvasWidget, setCanvasWidget] = useState<{
     segment: WidgetSegment;
     messageId: string;
   } | null>(null);
+
+  const speechSupported = useMemo(() => hasSpeechRecognitionSupport(), []);
+  const greeting = useMemo(() => getTimeGreeting(), []);
 
   useEffect(() => {
     if (!externalDraft) return;
@@ -327,6 +423,68 @@ export const ChatView: React.FC<ChatViewProps> = ({
     onConsumeExternalDraft?.();
     setTimeout(() => textareaRef.current?.focus(), 0);
   }, [externalDraft, onConsumeExternalDraft]);
+
+  // Close popovers on outside click / Escape
+  useEffect(() => {
+    if (!openMenu && !openMsgMenuId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setOpenMsgMenuId(null);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-forma-popover="true"]')) return;
+      setOpenMenu(null);
+      setOpenMsgMenuId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [openMenu, openMsgMenuId]);
+
+  // Listen for text selection inside assistant replies
+  useEffect(() => {
+    const onSelectionChange = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) {
+        setSelectionBar(null);
+        return;
+      }
+      const text = sel.toString().trim();
+      if (text.length < 2 || text.length > 400) {
+        setSelectionBar(null);
+        return;
+      }
+      const anchorEl =
+        sel.anchorNode instanceof HTMLElement ? sel.anchorNode : sel.anchorNode?.parentElement;
+      if (!anchorEl?.closest('[data-assistant-prose="true"]')) {
+        setSelectionBar(null);
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
+        setSelectionBar(null);
+        return;
+      }
+      setSelectionBar({
+        text,
+        x: Math.max(120, Math.min(window.innerWidth - 120, rect.left + rect.width / 2)),
+        y: Math.max(52, rect.top - 10),
+      });
+    };
+    document.addEventListener('mouseup', onSelectionChange);
+    document.addEventListener('touchend', onSelectionChange);
+    return () => {
+      document.removeEventListener('mouseup', onSelectionChange);
+      document.removeEventListener('touchend', onSelectionChange);
+    };
+  }, []);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -336,12 +494,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const speechRef = useRef<{ stop: () => void } | null>(null);
 
   const activePersona = getStudioPersona(settings.activePersona);
+  const chatUiMode: ChatUiMode = settings.chatUiMode ?? 'auto';
   const supportsVision = modelSupportsVision(
     settings.provider.model,
     settings.provider.providerId,
   );
 
-  // Dynamically merge built-in slash commands with enabled plugin slash commands
   const allSlashCommands = useMemo<
     Array<{
       cmd: string;
@@ -377,7 +535,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return [...SLASH_COMMANDS, ...pluginCmds];
   }, [userPlugins]);
 
-  // Slash command matching when user starts typing `/`
   const slashMatches = useMemo(() => {
     if (!input.startsWith('/') || input.includes(' ') || input.includes('\n')) return [];
     const q = input.toLowerCase();
@@ -393,6 +550,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     setCanvasWidget(null);
     setPinnedToBottom(true);
+    setOpenMenu(null);
+    setOpenMsgMenuId(null);
+    setSelectionBar(null);
   }, [conversation?.id]);
 
   const handleScroll = () => {
@@ -400,13 +560,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     setPinnedToBottom(distanceFromBottom < 96);
+    if (selectionBar) setSelectionBar(null);
   };
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !pinnedToBottom) return;
     el.scrollTo({ top: el.scrollHeight, behavior: isStreaming ? 'auto' : 'smooth' });
-  }, [conversation?.id, conversation?.messages.length, conversation?.updatedAt, isStreaming, pinnedToBottom]);
+  }, [
+    conversation?.id,
+    conversation?.messages.length,
+    conversation?.updatedAt,
+    isStreaming,
+    pinnedToBottom,
+  ]);
 
   useEffect(() => {
     const ta = textareaRef.current;
@@ -425,6 +592,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if ((!input.trim() && attachments.length === 0 && textAttachments.length === 0) || isStreaming) {
       return;
     }
+    setOpenMenu(null);
     onSendMessage(input, attachments, textAttachments);
     setInput('');
     setAttachments([]);
@@ -432,6 +600,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const toggleVoiceInput = () => {
+    setOpenMenu(null);
     if (listening) {
       speechRef.current?.stop();
       speechRef.current = null;
@@ -461,10 +630,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       };
     };
     const SpeechCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SpeechCtor) {
-      onNotify?.('当前浏览器暂不支持语音听写（建议使用 Chrome / Edge）');
-      return;
-    }
+    if (!SpeechCtor) return;
     const rec = new SpeechCtor();
     rec.lang = 'zh-CN';
     rec.interimResults = false;
@@ -495,7 +661,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const ingestFiles = async (files: FileList | File[]) => {
     const imgs: ImageAttachment[] = [];
     const docs: TextFileAttachment[] = [];
-
     for (const f of Array.from(files)) {
       if (f.type.startsWith('image/')) {
         imgs.push(await fileToImageAttachment(f));
@@ -531,7 +696,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     try {
       await navigator.clipboard.writeText(msg.content);
       setCopiedMsgId(msg.id);
-      onNotify?.('已复制 Markdown 内容');
+      onNotify?.('已复制内容');
       setTimeout(() => setCopiedMsgId(null), 1600);
     } catch {
       // ignore
@@ -554,64 +719,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
     a.download = `${conversation.title.replace(/[\\/:*?"<>|]/g, '_')}.md`;
     a.click();
     URL.revokeObjectURL(url);
+    setOpenMenu(null);
     onNotify?.('已导出对话为 Markdown');
   };
-
-  const modelOptions = useMemo(() => {
-    const base = DEEPSEEK_MODELS.map((m) => ({
-      value: m.id,
-      label: m.label,
-      shortLabel: m.id === 'deepseek-flash' ? 'DeepSeek V4.1 Flash' : 'DeepSeek V4 Pro',
-      description: m.description,
-      badge: m.supportsVision ? 'Vision' : 'Pro',
-    }));
-    if (!base.some((o) => o.value === settings.provider.model)) {
-      base.push({
-        value: settings.provider.model,
-        label: settings.provider.model,
-        shortLabel: settings.provider.model,
-        description: '当前自定义模型',
-        badge: 'Custom',
-      });
-    }
-    return base;
-  }, [settings.provider.model]);
-
-  const personaOptions = useMemo(
-    () =>
-      STUDIO_PERSONAS.map((p) => ({
-        value: p.id,
-        label: p.name,
-        shortLabel: p.shortName,
-        description: p.tagline,
-      })),
-    [],
-  );
 
   const availablePromptTemplates = useMemo(() => {
     const custom = promptTemplates.filter((p) => !p.deletedAt);
     return [...custom, ...DEFAULT_PROMPT_TEMPLATES];
   }, [promptTemplates]);
 
-  const profileOptions = useMemo(
-    () =>
-      (settings.providerProfiles ?? []).map((p) => ({
-        value: p.id,
-        label: p.name,
-        shortLabel: p.name,
-        description: `${p.model} · ${p.baseUrl.replace(/^https?:\/\//, '')}`,
-        badge: p.providerId === 'deepseek' ? 'DS' : 'API',
-      })),
-    [settings.providerProfiles],
-  );
-
-  const effortOptions = [
-    { value: 'low', label: '轻度推理 (low)', shortLabel: '低', description: '响应极快，适合轻量任务' },
-    { value: 'high', label: '深度推理 (high)', shortLabel: '高', description: '平衡速度与严谨度（推荐）' },
-    { value: 'max', label: '极限推理 (max)', shortLabel: '极限', description: '攻克复杂数理与算法难题' },
-  ];
+  const modelShortLabel = useMemo(() => {
+    if (settings.provider.model === 'deepseek-flash') return 'DeepSeek Flash';
+    if (settings.provider.model === 'deepseek-v4-pro') return 'DeepSeek Pro';
+    return settings.provider.model.length > 18
+      ? `${settings.provider.model.slice(0, 16)}…`
+      : settings.provider.model;
+  }, [settings.provider.model]);
 
   const messages: ChatMessage[] = conversation?.messages ?? [];
+  const needsSetup =
+    !settings.provider.apiKey.trim() &&
+    !settings.serverSync.serverUrl.trim() &&
+    !settings.provider.baseUrl.includes('localhost');
 
   return (
     <div
@@ -629,6 +758,73 @@ export const ChatView: React.FC<ChatViewProps> = ({
         if (e.dataTransfer.files?.length) void ingestFiles(e.dataTransfer.files);
       }}
     >
+      {/* Floating Text-Selection Action Pill (Ask / Save Flashcard / Save Memory) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {selectionBar && (
+              <motion.div
+                initial={{ opacity: 0, y: 6, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.95 }}
+                transition={{ duration: 0.14 }}
+                style={{ left: selectionBar.x, top: selectionBar.y }}
+                onMouseDown={(e) => e.preventDefault()}
+                className="fixed z-[92] -translate-x-1/2 -translate-y-full flex items-center gap-0.5 rounded-full border border-black/[0.1] dark:border-white/[0.14] bg-zinc-900/95 dark:bg-[#1E212B]/96 px-1.5 py-1 text-[11.5px] font-medium text-white shadow-xl backdrop-blur-xl"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    const snippet = selectionBar.text;
+                    setSelectionBar(null);
+                    window.getSelection()?.removeAllRanges();
+                    onSendMessage(`请深入通俗地解释一下这段话：\n> ${snippet}`);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 hover:bg-white/15 transition-colors cursor-pointer"
+                >
+                  <Sparkles className="h-3 w-3 text-sky-300" />
+                  追问
+                </button>
+                {onQuickSaveFlashcard && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const snippet = selectionBar.text;
+                      setSelectionBar(null);
+                      window.getSelection()?.removeAllRanges();
+                      onQuickSaveFlashcard(
+                        `回顾要点（来自：${conversation?.title || '对话'}）`,
+                        snippet,
+                        conversation?.title?.slice(0, 14) || '划词摘录',
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 hover:bg-white/15 transition-colors cursor-pointer"
+                  >
+                    <BookmarkPlus className="h-3 w-3 text-emerald-300" />
+                    存闪卡
+                  </button>
+                )}
+                {onQuickSaveMemory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const snippet = selectionBar.text;
+                      setSelectionBar(null);
+                      window.getSelection()?.removeAllRanges();
+                      onQuickSaveMemory(snippet);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 hover:bg-white/15 transition-colors cursor-pointer"
+                  >
+                    <Brain className="h-3 w-3 text-amber-300" />
+                    记记忆
+                  </button>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
+        )}
+
       {/* Drag & drop overlay */}
       <AnimatePresence>
         {dragOver && (
@@ -636,73 +832,107 @@ export const ChatView: React.FC<ChatViewProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-blue-500/60 bg-white/88 dark:bg-[#15171D]/92 backdrop-blur-md"
+            className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-blue-500/50 bg-white/88 dark:bg-[#15171D]/92 backdrop-blur-md"
           >
-            <Upload className="h-8 w-8 text-blue-600 dark:text-sky-400 mb-2" />
-            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              松开即可添加题目截图、PDF 教材或笔记文件
+            <Upload className="h-7 w-7 text-blue-600 dark:text-sky-400 mb-2" />
+            <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+              松开即可添加图片、PDF 或代码文档
             </p>
-            <p className="mt-1 text-xs text-zinc-500">支持图片 / PDF / MD / TXT / 代码文件</p>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Left / Main Chat Column */}
+      {/* Main Chat Column */}
       <div className="relative flex min-w-0 flex-1 flex-col h-full">
-        {/* Sticky Responsive Conversation Glass Bar (Desktop + Mobile) */}
+        {/* Ultra-Clean Sticky Conversation Bar (Title + Single `···` Menu) */}
         {conversation && messages.length > 0 && (
-          <div className="forma-no-print flex items-center justify-between gap-2.5 border-b border-black/[0.05] dark:border-white/[0.06] bg-[var(--forma-bg)]/84 backdrop-blur-xl px-3.5 py-2 md:px-6 md:py-2.5 z-10">
-            <div className="hidden md:flex items-center gap-2.5 min-w-0">
-              <h2 className="truncate text-sm font-semibold tracking-[-0.01em] text-zinc-900 dark:text-zinc-100">
+          <div className="forma-no-print flex items-center justify-between gap-3 border-b border-black/[0.045] dark:border-white/[0.055] bg-[var(--forma-bg)]/84 backdrop-blur-xl px-4 py-2 md:px-6 z-10">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="truncate text-[13.5px] font-medium tracking-[-0.01em] text-zinc-800 dark:text-zinc-100">
                 {conversation.title}
               </h2>
-              <span className="shrink-0 rounded-full border border-black/[0.07] dark:border-white/[0.08] bg-white/80 dark:bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
-                {activePersona.name}
-              </span>
-            </div>
-            <div className="flex w-full md:w-auto items-center justify-between md:justify-end gap-1.5 shrink-0">
-              {onToggleConversationTag && (
-                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar mr-1">
-                  <Tag className="h-3 w-3 shrink-0 text-zinc-400" />
-                  {['学习', '代码', '英语', '工作'].map((t) => {
-                    const has = conversation.tags?.includes(t);
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => onToggleConversationTag(conversation.id, t)}
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
-                          has
-                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                            : 'bg-black/[0.04] dark:bg-white/[0.05] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    );
-                  })}
+              {conversation.tags && conversation.tags.length > 0 && (
+                <div className="hidden sm:flex items-center gap-1">
+                  {conversation.tags.map((t) => (
+                    <span
+                      key={t}
+                      className="rounded-full bg-black/[0.045] dark:bg-white/[0.07] px-2 py-0.5 text-[10px] text-zinc-500 dark:text-zinc-400"
+                    >
+                      #{t}
+                    </span>
+                  ))}
                 </div>
               )}
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={exportConversationMd}
-                  title="导出对话为 Markdown"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-white/70 dark:bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">导出 MD</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  title="打印或另存为 PDF 学习讲义"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.07] dark:border-white/[0.09] bg-white/70 dark:bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">打印 / PDF</span>
-                </button>
-              </div>
+            </div>
+
+            <div className="relative shrink-0" data-forma-popover="true">
+              <button
+                type="button"
+                onClick={() => setOpenMenu((m) => (m === 'conv' ? null : 'conv'))}
+                title="对话选项"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100 transition-colors cursor-pointer"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+
+              <AnimatePresence>
+                {openMenu === 'conv' && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                    transition={{ duration: 0.14 }}
+                    className="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#181A22]/96 backdrop-blur-2xl p-1.5 shadow-xl"
+                  >
+                    {onToggleConversationTag && (
+                      <div className="px-2.5 py-2 border-b border-black/[0.05] dark:border-white/[0.06] mb-1">
+                        <div className="mb-1.5 flex items-center gap-1 text-[10.5px] font-medium text-zinc-400">
+                          <Tag className="h-3 w-3" />
+                          <span>归类标签</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {['学习', '代码', '英语', '工作'].map((t) => {
+                            const has = conversation.tags?.includes(t);
+                            return (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => onToggleConversationTag(conversation.id, t)}
+                                className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                                  has
+                                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                                    : 'bg-black/[0.05] dark:bg-white/[0.07] text-zinc-600 dark:text-zinc-300'
+                                }`}
+                              >
+                                {t}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={exportConversationMd}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5 text-zinc-400" />
+                      导出为 Markdown
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        window.print();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-zinc-400" />
+                      打印 / 另存为 PDF
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
         )}
@@ -712,172 +942,72 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ref={scrollRef}
           onScroll={handleScroll}
           className={`forma-print-scroll flex-1 overflow-y-auto px-4 pt-6 pb-36 sm:px-8 ${
-            messages.length === 0 ? 'forma-studio-bg' : ''
+            messages.length === 0 ? 'forma-studio-bg flex flex-col justify-center' : ''
           }`}
         >
-          <div className={`mx-auto ${canvasWidget ? 'max-w-[660px]' : 'max-w-[780px]'}`}>
+          <div className={`mx-auto w-full ${canvasWidget ? 'max-w-[650px]' : 'max-w-[740px]'}`}>
             {messages.length === 0 ? (
               <motion.div
-                initial={{ opacity: 0, y: 14 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                className="flex flex-col items-center justify-center py-6 sm:py-12 text-center"
+                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                className="flex flex-col items-center text-center pb-10"
               >
-                {/* Live ambient badge */}
-                <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-black/[0.07] dark:border-white/[0.09] bg-white/85 dark:bg-white/[0.04] backdrop-blur px-3.5 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 shadow-2xs">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>DeepSeek V4.1 · 15 交互组件 · 支持 / 斜杠指令</span>
-                </div>
-
-                <div className="relative mb-5">
-                  <div className="absolute -inset-6 rounded-full bg-gradient-to-tr from-blue-500/25 via-sky-400/20 to-indigo-500/20 blur-2xl" />
-                  <FormaLogo className="relative h-15 w-15 drop-shadow-[0_12px_28px_rgba(37,99,235,0.28)]" />
-                </div>
-
-                <h1 className="bg-gradient-to-br from-zinc-950 via-zinc-800 to-zinc-500 dark:from-white dark:via-zinc-100 dark:to-zinc-400 bg-clip-text text-2xl sm:text-[34px] font-semibold tracking-[-0.03em] text-transparent">
-                  把想法塑造成可交互界面
+                <FormaLogo className="mb-5 h-12 w-12 drop-shadow-[0_8px_20px_rgba(37,99,235,0.2)]" />
+                <h1 className="text-2xl sm:text-[30px] font-semibold tracking-[-0.03em] text-zinc-900 dark:text-zinc-50">
+                  {greeting}，有什么可以帮你？
                 </h1>
-                <p className="mt-3 max-w-lg text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
-                  输入问题、键入 <code className="rounded bg-black/[0.06] dark:bg-white/[0.08] px-1.5 py-0.5 font-mono text-xs">/</code> 召唤指定交互组件，或拖入题目截图与 PDF 教材，实时生成可操作画布与复习卡片。
-                </p>
 
-                <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-                  <motion.button
-                    type="button"
-                    whileHover={{ y: -1 }}
-                    whileTap={{ scale: 0.97 }}
-                    onClick={onLoadDemo}
-                    className="inline-flex items-center gap-2 rounded-full bg-zinc-900 dark:bg-zinc-100 px-5 py-2.5 text-xs sm:text-sm font-medium text-white dark:text-zinc-900 shadow-md shadow-black/10 hover:opacity-92 transition-opacity cursor-pointer"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    体验 Intelligent UI 离线交互演示
-                  </motion.button>
-                </div>
-
-                {/* Android / Mobile Thumb-Friendly Quick Capture Bar */}
-                <div className="mt-4 flex sm:hidden w-full max-w-sm items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => cameraInputRef.current?.click()}
-                    className="flex flex-1 flex-col items-center gap-1 rounded-2xl border border-black/[0.07] dark:border-white/[0.09] bg-white/90 dark:bg-[#15171D]/90 py-2.5 px-2 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 active:scale-95 transition-transform"
-                  >
-                    <Camera className="h-4 w-4 text-blue-600 dark:text-sky-400" />
-                    <span>拍照识题</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleVoiceInput}
-                    className={`flex flex-1 flex-col items-center gap-1 rounded-2xl border py-2.5 px-2 text-[11px] font-medium active:scale-95 transition-transform ${
-                      listening
-                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300'
-                        : 'border-black/[0.07] dark:border-white/[0.09] bg-white/90 dark:bg-[#15171D]/90 text-zinc-700 dark:text-zinc-200'
-                    }`}
-                  >
-                    <Mic className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                    <span>{listening ? '正在听写' : '语音速记'}</span>
-                  </button>
-                  {onOpenStudy && (
+                {/* Calm single-line starter pills (general chat + 1 interactive showcase) */}
+                <div className="mt-7 flex flex-wrap items-center justify-center gap-2 max-w-xl">
+                  {[
+                    {
+                      label: '帮我润色或总结一段文字',
+                      action: () => {
+                        setInput('请帮我把下面这段文字润色得更清晰自然：\n\n');
+                        textareaRef.current?.focus();
+                      },
+                    },
+                    {
+                      label: '用通俗方式解释一个概念',
+                      action: () => {
+                        setInput('请用尽量直观通俗的方式讲明白：');
+                        textareaRef.current?.focus();
+                      },
+                    },
+                    {
+                      label: '写代码或排查 Bug',
+                      action: () => {
+                        setInput('请帮我写一段清晰、可直接运行的代码实现：');
+                        textareaRef.current?.focus();
+                      },
+                    },
+                    {
+                      label: '✨ 体验交互组件演示',
+                      action: onLoadDemo,
+                    },
+                  ].map((pill) => (
                     <button
+                      key={pill.label}
                       type="button"
-                      onClick={onOpenStudy}
-                      className="flex flex-1 flex-col items-center gap-1 rounded-2xl border border-black/[0.07] dark:border-white/[0.09] bg-white/90 dark:bg-[#15171D]/90 py-2.5 px-2 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 active:scale-95 transition-transform"
+                      onClick={pill.action}
+                      className="rounded-full border border-black/[0.075] dark:border-white/[0.09] bg-white/82 dark:bg-white/[0.035] px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 shadow-2xs hover:border-black/[0.18] dark:hover:border-white/[0.2] hover:bg-white dark:hover:bg-white/[0.07] transition-all cursor-pointer"
                     >
-                      <GraduationCap className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                      <span>今日复习</span>
+                      {pill.label}
                     </button>
-                  )}
-                </div>
-
-                {/* First-Time Quick Setup Hint Banner */}
-                {!dismissedSetupBanner &&
-                  !settings.provider.apiKey.trim() &&
-                  !settings.serverSync.serverUrl.trim() && (
-                    <div className="mt-4 flex w-full max-w-lg items-center justify-between gap-2.5 rounded-2xl border border-blue-500/20 bg-blue-500/[0.06] dark:bg-sky-400/[0.08] px-4 py-2.5 text-left text-xs text-zinc-700 dark:text-zinc-200">
-                      <span className="leading-relaxed">
-                        尚未配置 DeepSeek API Key 或自建 IPv6 服务端。可先点上方离线演示，或前往设置一键接入。
-                      </span>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {onOpenSettings && (
-                          <button
-                            type="button"
-                            onClick={onOpenSettings}
-                            className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-white dark:text-zinc-900 cursor-pointer"
-                          >
-                            <Settings className="h-3 w-3" />
-                            去配置
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setDismissedSetupBanner(true)}
-                          className="rounded-lg p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
-                          title="暂时隐藏"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                {/* Studio Persona Switcher */}
-                <div className="mt-8 flex flex-wrap items-center justify-center gap-1.5">
-                  {STUDIO_PERSONAS.map((p) => {
-                    const active = activePersona.id === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() =>
-                          onUpdateSettings((prev) => ({ ...prev, activePersona: p.id }))
-                        }
-                        className={`relative rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                          active
-                            ? 'text-white dark:text-zinc-900'
-                            : 'border border-black/[0.07] dark:border-white/[0.08] bg-white/80 dark:bg-white/[0.03] text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.07]'
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="welcomePersonaPill"
-                            transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                            className="absolute inset-0 rounded-full bg-zinc-900 dark:bg-zinc-100 shadow-xs"
-                          />
-                        )}
-                        <span className="relative z-10">{p.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-2 text-xs text-zinc-400">{activePersona.tagline}</p>
-
-                <div className="mt-5 grid w-full gap-3 sm:grid-cols-2 text-left">
-                  {activePersona.quickPrompts.map((q, idx) => (
-                    <motion.button
-                      key={`${activePersona.id}-${q.label}`}
-                      type="button"
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.04 + idx * 0.04, duration: 0.24 }}
-                      whileHover={{ y: -2 }}
-                      whileTap={{ scale: 0.985 }}
-                      onClick={() => onSendMessage(q.prompt)}
-                      className="group rounded-[20px] border border-black/[0.07] dark:border-white/[0.085] bg-white/88 dark:bg-[#14161D]/90 backdrop-blur-md p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_22px_-12px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.055),0_12px_28px_-14px_rgba(0,0,0,0.6)] hover:border-black/[0.16] dark:hover:border-white/[0.18] hover:shadow-md transition-all cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="rounded-full bg-black/[0.045] dark:bg-white/[0.07] px-2.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
-                          {q.tag}
-                        </span>
-                        <ArrowUp className="h-3.5 w-3.5 rotate-45 text-zinc-300 group-hover:text-zinc-800 dark:text-zinc-600 dark:group-hover:text-zinc-200 transition-colors" />
-                      </div>
-                      <div className="mt-2.5 text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">
-                        {q.label}
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-                        {q.prompt}
-                      </p>
-                    </motion.button>
                   ))}
                 </div>
+
+                {needsSetup && onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="mt-5 inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    <span>尚未配置模型 API Key · 前往设置</span>
+                  </button>
+                )}
               </motion.div>
             ) : (
               <div className="space-y-7 pb-6">
@@ -890,14 +1020,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     return (
                       <motion.div
                         key={msg.id}
-                        initial={{ opacity: 0, y: 8 }}
+                        initial={{ opacity: 0, y: 6 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.22 }}
+                        transition={{ duration: 0.2 }}
                         className="group flex flex-col items-end gap-1"
                       >
-                        <div className="max-w-[88%] sm:max-w-[78%] rounded-3xl rounded-br-lg border border-black/[0.06] dark:border-white/[0.09] bg-[#EAEAE4] dark:bg-[#22252E] px-4.5 py-3 text-[14.5px] leading-relaxed text-zinc-900 dark:text-zinc-100 shadow-2xs">
+                        <div className="max-w-[88%] sm:max-w-[78%] rounded-[22px] rounded-br-md border border-black/[0.055] dark:border-white/[0.08] bg-[#EAEAE4] dark:bg-[#22252E] px-4 py-2.5 text-[14.5px] leading-relaxed text-zinc-900 dark:text-zinc-100">
                           {msg.attachments && msg.attachments.length > 0 && (
-                            <div className="mb-2.5 flex flex-wrap gap-2">
+                            <div className="mb-2 flex flex-wrap gap-2">
                               {msg.attachments.map((att) => (
                                 <img
                                   key={att.id}
@@ -946,7 +1076,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                   }}
                                   className="rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1 text-xs font-medium text-white dark:text-zinc-900 cursor-pointer"
                                 >
-                                  保存并重发
+                                  保存重发
                                 </button>
                               </div>
                             </div>
@@ -964,7 +1094,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] text-zinc-400 opacity-0 group-hover:opacity-100 hover:text-zinc-700 dark:hover:text-zinc-200 transition-opacity cursor-pointer"
                           >
                             <Pencil className="h-3 w-3" />
-                            编辑重发
+                            编辑
                           </button>
                         )}
                       </motion.div>
@@ -974,26 +1104,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   return (
                     <motion.article
                       key={msg.id}
-                      initial={{ opacity: 0, y: 10 }}
+                      initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.25 }}
+                      transition={{ duration: 0.22 }}
                       className="group"
                     >
-                      <div className="mb-2 flex items-center gap-2">
-                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-zinc-900 dark:bg-zinc-100 text-[11px] font-bold text-white dark:text-zinc-900 shadow-2xs">
-                          F
-                        </span>
+                      <div className="mb-1.5 flex items-center gap-2">
+                        <FormaLogo className="h-5 w-5 shrink-0" />
                         <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                           Forma
                         </span>
-                        {msg.model && (
-                          <span className="rounded-full bg-black/[0.045] dark:bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
-                            {msg.model}
-                          </span>
+                        {msg.starred && (
+                          <Star className="h-3 w-3 text-amber-500 fill-current" />
                         )}
                       </div>
 
-                      <div className="pl-0 sm:pl-8">
+                      <div className="pl-0 sm:pl-7" data-assistant-prose="true">
                         {msg.reasoningContent && (
                           <ReasoningAccordion
                             text={msg.reasoningContent}
@@ -1040,9 +1166,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             onPinToggle={(seg) =>
                               conversation && onPinToggle(seg, conversation.id, msg.id)
                             }
-                            onOpenCanvas={(seg) => setCanvasWidget({ segment: seg, messageId: msg.id })}
+                            onOpenCanvas={(seg) =>
+                              setCanvasWidget({ segment: seg, messageId: msg.id })
+                            }
                             onQuizMistake={onQuizMistake}
                             onFlashcardRate={onFlashcardRate}
+                            onFlashcardsSaveAll={onFlashcardsSaveAll}
                             onPomodoroComplete={onPomodoroComplete}
                             onAskFollowUp={(prompt) => onSendMessage(prompt)}
                             pluginBridge={pluginBridge}
@@ -1054,84 +1183,105 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           </div>
                         ) : null}
 
-                        {/* Footer actions & cache telemetry */}
+                        {/* Calm minimal message footer (secondary actions tucked into `···`) */}
                         {!(isLastAssistant && isStreaming) && msg.content && (
-                          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                          <div className="mt-2 flex items-center gap-1 text-zinc-400 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                             <button
                               type="button"
                               onClick={() => void handleCopyMessage(msg)}
-                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+                              title="复制回复"
+                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-black/[0.05] dark:hover:bg-white/[0.07] hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
                             >
                               {copiedMsgId === msg.id ? (
                                 <Check className="h-3.5 w-3.5 text-emerald-500" />
                               ) : (
                                 <Copy className="h-3.5 w-3.5" />
                               )}
-                              <span>{copiedMsgId === msg.id ? '已复制' : '复制'}</span>
                             </button>
-                            {conversation && onToggleStarMessage && (
-                              <button
-                                type="button"
-                                onClick={() => onToggleStarMessage(conversation.id, msg.id)}
-                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors cursor-pointer ${
-                                  msg.starred
-                                    ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
-                                    : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-zinc-700 dark:hover:text-zinc-200'
-                                }`}
-                              >
-                                <Star className={`h-3.5 w-3.5 ${msg.starred ? 'fill-current' : ''}`} />
-                                <span>{msg.starred ? '已收藏' : '收藏'}</span>
-                              </button>
-                            )}
-                            {conversation && onForkConversation && (
-                              <button
-                                type="button"
-                                onClick={() => onForkConversation(conversation.id, msg.id)}
-                                title="从此回复分叉出一个独立新对话"
-                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
-                              >
-                                <GitBranch className="h-3.5 w-3.5" />
-                                <span>分叉</span>
-                              </button>
-                            )}
                             {isLastAssistant && (
                               <button
                                 type="button"
                                 onClick={onRegenerate}
-                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+                                title="重新生成"
+                                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-black/[0.05] dark:hover:bg-white/[0.07] hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
                               >
                                 <RefreshCw className="h-3.5 w-3.5" />
-                                <span>重新生成</span>
                               </button>
                             )}
-                            {msg.usage &&
-                            (msg.usage.cacheHitTokens ||
-                              msg.usage.promptTokens ||
-                              msg.usage.completionTokens) ? (
-                              <div className="ml-auto flex items-center gap-1.5">
-                                {msg.usage.cacheHitTokens ? (
-                                  <span
-                                    title={`输入 ${msg.usage.promptTokens ?? 0} tokens · 缓存命中 ${msg.usage.cacheHitTokens} · 未命中 ${msg.usage.cacheMissTokens ?? 0}`}
-                                    className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300 tabular-nums"
+                            <div className="relative" data-forma-popover="true">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenMsgMenuId((cur) => (cur === msg.id ? null : msg.id))
+                                }
+                                title="更多操作"
+                                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-black/[0.05] dark:hover:bg-white/[0.07] hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+                              >
+                                <MoreHorizontal className="h-3.5 w-3.5" />
+                              </button>
+
+                              <AnimatePresence>
+                                {openMsgMenuId === msg.id && (
+                                  <motion.div
+                                    initial={{ opacity: 0, y: 4, scale: 0.96 }}
+                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                    exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                                    transition={{ duration: 0.12 }}
+                                    className="absolute left-0 bottom-full mb-1.5 z-40 w-48 rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#181A22]/96 backdrop-blur-2xl p-1.5 shadow-xl"
                                   >
-                                    Cache{' '}
-                                    {msg.usage.promptTokens
-                                      ? `${Math.round((msg.usage.cacheHitTokens / msg.usage.promptTokens) * 100)}%`
-                                      : msg.usage.cacheHitTokens.toLocaleString()}
-                                    {' · '}
-                                    {msg.usage.cacheHitTokens.toLocaleString()}
-                                  </span>
-                                ) : null}
-                                {msg.usage.completionTokens ? (
-                                  <span
-                                    title={`Prompt ${msg.usage.promptTokens ?? 0} / Completion ${msg.usage.completionTokens}`}
-                                    className="hidden sm:inline-flex rounded-full bg-black/[0.045] dark:bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] text-zinc-500 dark:text-zinc-400 tabular-nums"
-                                  >
-                                    {msg.usage.completionTokens.toLocaleString()} tok
-                                  </span>
-                                ) : null}
-                              </div>
-                            ) : null}
+                                    {conversation && onToggleStarMessage && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          onToggleStarMessage(conversation.id, msg.id);
+                                          setOpenMsgMenuId(null);
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                                      >
+                                        <Star
+                                          className={`h-3.5 w-3.5 ${
+                                            msg.starred ? 'text-amber-500 fill-current' : 'text-zinc-400'
+                                          }`}
+                                        />
+                                        {msg.starred ? '取消星标收藏' : '收藏到工作台'}
+                                      </button>
+                                    )}
+                                    {conversation && onForkConversation && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          onForkConversation(conversation.id, msg.id);
+                                          setOpenMsgMenuId(null);
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                                      >
+                                        <GitBranch className="h-3.5 w-3.5 text-zinc-400" />
+                                        从此分叉新对话
+                                      </button>
+                                    )}
+                                    {(msg.model || msg.usage) && (
+                                      <div className="mt-1 border-t border-black/[0.05] dark:border-white/[0.06] px-2.5 pt-1.5 pb-1 font-mono text-[10px] text-zinc-400 space-y-0.5">
+                                        {msg.model && <div>模型：{msg.model}</div>}
+                                        {msg.usage?.completionTokens ? (
+                                          <div>
+                                            Token：{msg.usage.promptTokens ?? 0} →{' '}
+                                            {msg.usage.completionTokens}
+                                          </div>
+                                        ) : null}
+                                        {msg.usage?.cacheHitTokens ? (
+                                          <div className="text-emerald-600 dark:text-emerald-400">
+                                            Cache 命中：
+                                            {msg.usage.promptTokens
+                                              ? `${Math.round((msg.usage.cacheHitTokens / msg.usage.promptTokens) * 100)}%`
+                                              : msg.usage.cacheHitTokens}
+                                          </div>
+                                        ) : null}
+                                      </div>
+                                    )}
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1148,9 +1298,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {!pinnedToBottom && messages.length > 0 && (
             <motion.button
               type="button"
-              initial={{ opacity: 0, y: 12, scale: 0.9 }}
+              initial={{ opacity: 0, y: 10, scale: 0.92 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.9 }}
+              exit={{ opacity: 0, y: 8, scale: 0.92 }}
               onClick={() => {
                 setPinnedToBottom(true);
                 scrollRef.current?.scrollTo({
@@ -1158,7 +1308,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   behavior: 'smooth',
                 });
               }}
-              className="absolute bottom-36 left-1/2 z-20 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/95 dark:bg-[#1C1F26]/95 backdrop-blur-md px-3.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 shadow-lg hover:bg-white cursor-pointer"
+              className="absolute bottom-32 left-1/2 z-20 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.12] bg-white/95 dark:bg-[#1C1F26]/95 backdrop-blur-md px-3.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 shadow-lg cursor-pointer"
             >
               <ArrowDown className="h-3.5 w-3.5" />
               回到底部
@@ -1166,26 +1316,122 @@ export const ChatView: React.FC<ChatViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Bottom Gradient Scrim + Floating Glassmorphic Composer */}
-        <div className="forma-no-print pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#F7F6F2] via-[#F7F6F2]/92 to-transparent dark:from-[#090A0E] dark:via-[#090A0E]/92 px-3 pb-3 pt-8 sm:px-6 sm:pb-5">
-          <div className={`pointer-events-auto relative mx-auto ${canvasWidget ? 'max-w-[660px]' : 'max-w-[780px]'}`}>
-            {/* Prompt Library Popover */}
+        {/* Bottom Minimalist Floating Composer (Level-1 Cleanliness, Level-2 Progressive Menus) */}
+        <div className="forma-no-print pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[var(--forma-bg)] via-[var(--forma-bg)]/94 to-transparent px-3 pb-3 pt-6 sm:px-6 sm:pb-5 safe-pb">
+          <div
+            className={`pointer-events-auto relative mx-auto ${
+              canvasWidget ? 'max-w-[650px]' : 'max-w-[740px]'
+            }`}
+            data-forma-popover="true"
+          >
+            {/* Secondary Menu 1: `+` Attachments, Prompts & Knowledge */}
             <AnimatePresence>
-              {promptLibOpen && (
+              {openMenu === 'attach' && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.14 }}
+                  className="absolute bottom-full left-0 mb-2 w-60 rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#181A22]/96 backdrop-blur-2xl p-1.5 shadow-2xl"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      cameraInputRef.current?.click();
+                    }}
+                    className="flex sm:hidden w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <Camera className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+                    拍照识图
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      imageInputRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <ImagePlus className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+                    上传图片 / 截图
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      docInputRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <Paperclip className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    附加 PDF / 文档 / 代码
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu('prompts')}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    提示词模板库
+                  </button>
+                  {speechSupported && (
+                    <button
+                      type="button"
+                      onClick={toggleVoiceInput}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                    >
+                      {listening ? (
+                        <MicOff className="h-4 w-4 text-rose-500" />
+                      ) : (
+                        <Mic className="h-4 w-4 text-zinc-500" />
+                      )}
+                      {listening ? '停止语音听写' : '语音输入'}
+                    </button>
+                  )}
+                  {knowledgeDocCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings((prev) => ({
+                          ...prev,
+                          useKnowledgeInChat: !prev.useKnowledgeInChat,
+                        }))
+                      }
+                      className="mt-1 flex w-full items-center justify-between border-t border-black/[0.05] dark:border-white/[0.06] pt-2 rounded-xl px-3 py-2 text-xs text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <BookMarked className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        知识库检索 ({knowledgeDocCount})
+                      </span>
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          settings.useKnowledgeInChat ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'
+                        }`}
+                      />
+                    </button>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Secondary Menu 1b: Prompt Library Sub-Panel */}
+            <AnimatePresence>
+              {openMenu === 'prompts' && (
                 <motion.div
                   initial={{ opacity: 0, y: 8, scale: 0.97 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                  className="absolute bottom-full left-0 right-0 mb-2 max-h-72 overflow-y-auto rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#1A1C23]/96 backdrop-blur-2xl p-2 shadow-2xl"
+                  transition={{ duration: 0.14 }}
+                  className="absolute bottom-full left-0 right-0 mb-2 max-h-72 overflow-y-auto rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#181A22]/96 backdrop-blur-2xl p-2 shadow-2xl"
                 >
                   <div className="mb-1.5 flex items-center justify-between px-2 py-0.5">
-                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
-                      提示词模板库 · 点击填入（可在工作台自定义）
+                    <span className="text-[11px] font-medium text-zinc-400">
+                      提示词模板 · 点击填入
                     </span>
                     <button
                       type="button"
-                      onClick={() => setPromptLibOpen(false)}
+                      onClick={() => setOpenMenu(null)}
                       className="rounded-lg p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -1198,16 +1444,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         type="button"
                         onClick={() => {
                           setInput(tpl.prompt);
-                          setPromptLibOpen(false);
+                          setOpenMenu(null);
                           setTimeout(() => textareaRef.current?.focus(), 0);
                         }}
-                        className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.03] p-2.5 text-left hover:border-blue-500/40 dark:hover:border-sky-400/40 transition-colors cursor-pointer"
+                        className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-[#FAFAF8] dark:bg-white/[0.03] p-2.5 text-left hover:border-blue-500/40 transition-colors cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-100 truncate">
                             {tpl.title}
                           </span>
-                          <span className="shrink-0 rounded-full bg-black/[0.05] dark:bg-white/[0.08] px-1.5 py-0.5 text-[9.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                          <span className="shrink-0 rounded-full bg-black/[0.05] dark:bg-white/[0.08] px-1.5 py-0.5 text-[9.5px] text-zinc-500">
                             {tpl.category}
                           </span>
                         </div>
@@ -1221,6 +1467,232 @@ export const ChatView: React.FC<ChatViewProps> = ({
               )}
             </AnimatePresence>
 
+            {/* Secondary Menu 2: Unified Model, Thinking, Mode & Persona Panel */}
+            <AnimatePresence>
+              {openMenu === 'model' && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.14 }}
+                  className="absolute bottom-full left-0 sm:left-10 mb-2 w-[calc(100vw-24px)] max-w-[340px] max-h-[70vh] overflow-y-auto rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#181A22]/96 backdrop-blur-2xl p-3.5 shadow-2xl space-y-3.5"
+                >
+                  {/* 1. Models */}
+                  <div>
+                    <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                      模型
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {DEEPSEEK_MODELS.map((m) => {
+                        const active = settings.provider.model === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateSettings((prev) => ({
+                                ...prev,
+                                provider: { ...prev.provider, model: m.id },
+                              }))
+                            }
+                            className={`rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                                : 'border-black/[0.07] dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold truncate">
+                              {m.id === 'deepseek-flash' ? 'DeepSeek Flash' : 'DeepSeek Pro'}
+                            </div>
+                            <div className={`text-[10px] mt-0.5 ${active ? 'opacity-75' : 'text-zinc-400'}`}>
+                              {m.supportsVision ? '主力 · 识图' : '旗舰纯文本'}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Optional saved provider profiles */}
+                  {settings.providerProfiles &&
+                    settings.providerProfiles.length > 0 &&
+                    onApplyProviderProfile && (
+                      <div>
+                        <div className="mb-1.5 flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                          <Layers className="h-3 w-3" />
+                          <span>已保存模型档案</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {settings.providerProfiles.map((prof) => {
+                            const active = settings.activeProviderProfileId === prof.id;
+                            return (
+                              <button
+                                key={prof.id}
+                                type="button"
+                                onClick={() => onApplyProviderProfile(prof.id)}
+                                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-blue-600 text-white dark:bg-sky-400 dark:text-zinc-950'
+                                    : 'bg-black/[0.05] dark:bg-white/[0.07] text-zinc-600 dark:text-zinc-300'
+                                }`}
+                              >
+                                {prof.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* 2. Output Mode (Intelligent On-Demand vs Pure Chat) */}
+                  <div className="border-t border-black/[0.05] dark:border-white/[0.06] pt-3">
+                    <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                      回复风格
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { id: 'auto', label: '智能按需', sub: '日常纯聊 · 需时出组件' },
+                          { id: 'plain', label: '纯净聊天', sub: '零组件 · 极速省 Token' },
+                        ] as const
+                      ).map((mode) => {
+                        const active = chatUiMode === mode.id;
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateSettings((prev) => ({ ...prev, chatUiMode: mode.id }))
+                            }
+                            className={`rounded-xl border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'border-blue-600/50 bg-blue-500/10 text-blue-700 dark:border-sky-400/50 dark:bg-sky-400/15 dark:text-sky-300'
+                                : 'border-black/[0.07] dark:border-white/[0.08] text-zinc-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold">{mode.label}</div>
+                            <div className="text-[10px] opacity-70">{mode.sub}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 3. Thinking + Effort */}
+                  <div className="border-t border-black/[0.05] dark:border-white/[0.06] pt-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200">
+                        <Brain className="h-3.5 w-3.5 text-zinc-500" />
+                        深度思考推理
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings((prev) => ({
+                            ...prev,
+                            provider: {
+                              ...prev.provider,
+                              thinkingEnabled: !prev.provider.thinkingEnabled,
+                            },
+                          }))
+                        }
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          settings.provider.thinkingEnabled
+                            ? 'bg-zinc-900 text-white dark:bg-sky-400 dark:text-zinc-950'
+                            : 'bg-black/[0.06] dark:bg-white/[0.08] text-zinc-500'
+                        }`}
+                      >
+                        {settings.provider.thinkingEnabled ? '已开启' : '已关闭'}
+                      </button>
+                    </div>
+                    {settings.provider.thinkingEnabled && (
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            { id: 'low', label: '轻度' },
+                            { id: 'high', label: '深度' },
+                            { id: 'max', label: '极限' },
+                          ] as const
+                        ).map((ef) => (
+                          <button
+                            key={ef.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateSettings((prev) => ({
+                                ...prev,
+                                provider: {
+                                  ...prev.provider,
+                                  reasoningEffort: ef.id as ReasoningEffort,
+                                },
+                              }))
+                            }
+                            className={`flex-1 rounded-lg py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                              settings.provider.reasoningEffort === ef.id
+                                ? 'bg-black/[0.09] dark:bg-white/[0.14] text-zinc-900 dark:text-white'
+                                : 'text-zinc-500 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
+                            }`}
+                          >
+                            {ef.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4. Persona + Tools */}
+                  <div className="border-t border-black/[0.05] dark:border-white/[0.06] pt-3 space-y-2.5">
+                    <div>
+                      <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                        助手角色
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {STUDIO_PERSONAS.map((p) => {
+                          const active = settings.activePersona === p.id;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings((prev) => ({
+                                  ...prev,
+                                  activePersona: p.id as PersonaId,
+                                }))
+                              }
+                              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                                  : 'bg-black/[0.045] dark:bg-white/[0.06] text-zinc-600 dark:text-zinc-300'
+                              }`}
+                            >
+                              {p.shortName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+                        <Wrench className="h-3.5 w-3.5 text-zinc-400" />
+                        Agent 工具与插件联网
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={settings.enableAgentTools}
+                        onChange={(e) =>
+                          onUpdateSettings((prev) => ({
+                            ...prev,
+                            enableAgentTools: e.target.checked,
+                          }))
+                        }
+                        className="rounded accent-blue-600 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             {/* `/` Slash Command Popover */}
             <AnimatePresence>
               {slashMatches.length > 0 && (
@@ -1229,12 +1701,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.97 }}
                   transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                  className="absolute bottom-full left-0 right-0 mb-2 overflow-hidden rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/95 dark:bg-[#1A1C23]/95 backdrop-blur-2xl p-1.5 shadow-2xl"
+                  className="absolute bottom-full left-0 right-0 mb-2 overflow-hidden rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#1A1C23]/96 backdrop-blur-2xl p-1.5 shadow-2xl"
                 >
                   <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                    斜杠指令 · 按 Enter / Tab 选用
+                    斜杠指令 · Enter / Tab 选用
                   </div>
-                  <div className="grid sm:grid-cols-2 gap-1">
+                  <div className="grid sm:grid-cols-2 gap-1 max-h-60 overflow-y-auto">
                     {slashMatches.map((item, idx) => (
                       <button
                         key={item.cmd}
@@ -1253,7 +1725,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             <span className="truncate">{item.title}</span>
                             {item.fromPlugin && (
                               <span
-                                className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-semibold ${
+                                className={`shrink-0 rounded px-1 text-[9px] font-semibold ${
                                   idx === slashIdx
                                     ? 'bg-white/20 text-white dark:bg-black/15 dark:text-zinc-900'
                                     : 'bg-blue-500/12 text-blue-700 dark:text-sky-300'
@@ -1263,7 +1735,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className={`text-[10px] truncate ${idx === slashIdx ? 'opacity-75' : 'text-zinc-400'}`}>
+                          <div
+                            className={`text-[10px] truncate ${
+                              idx === slashIdx ? 'opacity-75' : 'text-zinc-400'
+                            }`}
+                          >
                             {item.desc}
                           </div>
                         </div>
@@ -1274,13 +1750,48 @@ export const ChatView: React.FC<ChatViewProps> = ({
               )}
             </AnimatePresence>
 
+            {/* Hidden file inputs */}
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) void ingestFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) void ingestFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={docInputRef}
+              type="file"
+              accept=".pdf,.md,.txt,.json,.csv,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.html,.css,.sql,.yaml,.yml"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) void ingestFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+
             <form
               onSubmit={handleSubmit}
-              className="forma-composer-shell rounded-[26px] border border-black/[0.09] dark:border-white/[0.11] bg-white/94 dark:bg-[#14161D]/94 backdrop-blur-2xl transition-all focus-within:border-black/[0.2] dark:focus-within:border-sky-400/35"
+              className="forma-composer-shell rounded-[24px] border border-black/[0.09] dark:border-white/[0.11] bg-white/95 dark:bg-[#14161D]/95 backdrop-blur-2xl transition-all focus-within:border-black/[0.2] dark:focus-within:border-sky-400/35"
             >
               {/* Attachment preview strip */}
               {(attachments.length > 0 || textAttachments.length > 0) && (
-                <div className="px-4 pt-3.5 space-y-2">
+                <div className="px-4 pt-3 space-y-2">
                   <div className="flex flex-wrap gap-2">
                     {attachments.map((att) => (
                       <div key={att.id} className="relative group">
@@ -1322,7 +1833,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                   {attachments.length > 0 && !supportsVision && (
                     <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
-                      <span>{settings.provider.model} 为纯文本模型，识图请切换 deepseek-flash。</span>
+                      <span>{settings.provider.model} 不支持识图，请切到 deepseek-flash。</span>
                       <button
                         type="button"
                         onClick={() =>
@@ -1374,191 +1885,53 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     }
                   }}
                   rows={1}
-                  placeholder="输入问题、输入 / 选择交互组件、粘贴截图或拖入 PDF..."
+                  placeholder={listening ? '正在听写语音...' : '发消息给 Forma，或输入 / 召唤组件...'}
                   className="max-h-40 min-h-[38px] w-full resize-none bg-transparent text-[14.5px] leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
                 />
               </div>
 
-              {/* Integrated refined toolbar (horizontally scrollable single row on Android phones!) */}
-              <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
-                  <input
-                    ref={cameraInputRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => {
-                      if (e.target.files) void ingestFiles(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                  <input
-                    ref={imageInputRef}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      if (e.target.files) void ingestFiles(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                  <input
-                    ref={docInputRef}
-                    type="file"
-                    accept=".pdf,.md,.txt,.json,.csv,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.html,.css,.sql,.yaml,.yml"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      if (e.target.files) void ingestFiles(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
+              {/* Ultra-clean Level-1 Toolbar: Only `+`, Model/Mode Pill, and Send */}
+              <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-0.5">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => cameraInputRef.current?.click()}
-                    title="调用手机后置摄像头拍题识图"
-                    className="flex sm:hidden h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
-                  >
-                    <Camera className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => imageInputRef.current?.click()}
-                    title="上传图片 / 相册识图"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100 transition-colors cursor-pointer"
-                  >
-                    <ImagePlus className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => docInputRef.current?.click()}
-                    title="附加 PDF / 笔记 / 代码文件"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100 transition-colors cursor-pointer"
-                  >
-                    <Paperclip className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleVoiceInput}
-                    title={listening ? '点击停止语音听写' : '语音提问'}
+                    onClick={() => setOpenMenu((m) => (m === 'attach' ? null : 'attach'))}
+                    title="添加图片、文档、提示词模板或知识库"
                     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                      listening
-                        ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 animate-pulse'
-                        : 'text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100'
+                      openMenu === 'attach' || openMenu === 'prompts'
+                        ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                        : 'text-zinc-500 hover:bg-black/[0.06] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100'
                     }`}
                   >
-                    {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                    <Plus className="h-4 w-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setPromptLibOpen((o) => !o)}
-                    title="打开提示词模板库"
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                      promptLibOpen
-                        ? 'bg-blue-500/15 text-blue-600 dark:text-sky-400'
-                        : 'text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100'
-                    }`}
-                  >
-                    <BookOpen className="h-4 w-4" />
-                  </button>
-
-                  {knowledgeDocCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSettings((prev) => ({
-                          ...prev,
-                          useKnowledgeInChat: !prev.useKnowledgeInChat,
-                        }))
-                      }
-                      title="结合本地知识库 BM25 检索"
-                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-all cursor-pointer ${
-                        settings.useKnowledgeInChat
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/25'
-                          : 'bg-black/[0.04] text-zinc-500 dark:bg-white/[0.05] dark:text-zinc-400'
-                      }`}
-                    >
-                      <BookMarked className="h-3 w-3" />
-                      <span>知识库 ({knowledgeDocCount})</span>
-                    </button>
-                  )}
-
-                  <span className="mx-0.5 hidden sm:block h-4 w-px shrink-0 bg-black/[0.08] dark:bg-white/[0.1]" />
-
-                  <GlassSelect
-                    value={settings.activePersona}
-                    options={personaOptions}
-                    icon={<Wand2 className="h-3 w-3" />}
-                    title="切换学习/助手场景模式"
-                    onChange={(val) =>
-                      onUpdateSettings((prev) => ({ ...prev, activePersona: val as PersonaId }))
-                    }
-                  />
-
-                  {profileOptions.length > 0 && onApplyProviderProfile && (
-                    <GlassSelect
-                      value={settings.activeProviderProfileId ?? profileOptions[0].value}
-                      options={profileOptions}
-                      icon={<Layers className="h-3 w-3" />}
-                      title="一键切换本地保存的模型档案"
-                      onChange={(val) => onApplyProviderProfile(val)}
-                    />
-                  )}
-
-                  <GlassSelect
-                    value={settings.provider.model}
-                    options={modelOptions}
-                    icon={<Cpu className="h-3 w-3" />}
-                    title="切换 AI 模型"
-                    onChange={(val) =>
-                      onUpdateSettings((prev) => ({
-                        ...prev,
-                        provider: { ...prev.provider, model: val },
-                      }))
-                    }
-                  />
 
                   <button
                     type="button"
-                    onClick={() =>
-                      onUpdateSettings((prev) => ({
-                        ...prev,
-                        provider: {
-                          ...prev.provider,
-                          thinkingEnabled: !prev.provider.thinkingEnabled,
-                        },
-                      }))
-                    }
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 sm:py-1 text-[11.5px] font-medium whitespace-nowrap transition-all cursor-pointer ${
-                      settings.provider.thinkingEnabled
-                        ? 'bg-zinc-900 text-white dark:bg-sky-400/20 dark:text-sky-300 dark:ring-1 dark:ring-sky-400/30'
-                        : 'bg-black/[0.045] text-zinc-500 dark:bg-white/[0.06] dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                    onClick={() => setOpenMenu((m) => (m === 'model' ? null : 'model'))}
+                    title="点击调整模型、深度思考、回复风格与助手角色"
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer truncate ${
+                      openMenu === 'model'
+                        ? 'bg-black/[0.08] dark:bg-white/[0.12] text-zinc-900 dark:text-white'
+                        : 'text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
                     }`}
                   >
-                    <Brain className="h-3 w-3" />
-                    <span>思考</span>
+                    <span className="truncate">{modelShortLabel}</span>
+                    {settings.provider.thinkingEnabled && (
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500 dark:bg-sky-400" />
+                    )}
+                    {chatUiMode === 'plain' && (
+                      <span className="rounded bg-black/[0.06] dark:bg-white/[0.09] px-1 py-0.2 text-[10px] text-zinc-500 dark:text-zinc-400">
+                        纯净
+                      </span>
+                    )}
+                    {settings.activePersona !== 'general' && (
+                      <span className="hidden sm:inline rounded bg-black/[0.06] dark:bg-white/[0.09] px-1.5 py-0.2 text-[10px] text-zinc-500 dark:text-zinc-400">
+                        {activePersona.shortName}
+                      </span>
+                    )}
+                    <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
                   </button>
-
-                  {settings.provider.thinkingEnabled && (
-                    <GlassSelect
-                      value={settings.provider.reasoningEffort}
-                      options={effortOptions}
-                      icon={<SlidersHorizontal className="h-3 w-3" />}
-                      align="right"
-                      title="调节 DeepSeek reasoning_effort"
-                      onChange={(val) =>
-                        onUpdateSettings((prev) => ({
-                          ...prev,
-                          provider: {
-                            ...prev.provider,
-                            reasoningEffort: val as ReasoningEffort,
-                          },
-                        }))
-                      }
-                    />
-                  )}
                 </div>
 
                 {isStreaming ? (
@@ -1566,10 +1939,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     type="button"
                     whileTap={{ scale: 0.9 }}
                     onClick={onStopStreaming}
-                    className="flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shadow-sm"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shadow-xs"
                     title="停止生成"
                   >
-                    <Square className="h-3.5 w-3.5 fill-current" />
+                    <Square className="h-3 w-3 fill-current" />
                   </motion.button>
                 ) : (
                   <motion.button
@@ -1578,7 +1951,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     disabled={
                       !input.trim() && attachments.length === 0 && textAttachments.length === 0
                     }
-                    className="flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-25 transition-opacity cursor-pointer shadow-xs"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-20 transition-opacity cursor-pointer shadow-xs"
                     title="发送 (Enter)"
                   >
                     <ArrowUp className="h-4 w-4" />
@@ -1590,7 +1963,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       </div>
 
-      {/* Right-Hand Split-Canvas Drawer (Desktop side-by-side / Mobile overlay sheet) */}
+      {/* Right-Hand Split-Canvas Drawer */}
       <AnimatePresence>
         {canvasWidget && (
           <motion.aside
@@ -1613,7 +1986,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 className="inline-flex items-center gap-1 rounded-xl border border-black/[0.08] dark:border-white/[0.1] px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
               >
                 <PanelRightClose className="h-3.5 w-3.5" />
-                <span>关闭分屏</span>
+                <span>关闭</span>
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 sm:p-5">
@@ -1630,6 +2003,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 }
                 onQuizMistake={onQuizMistake}
                 onFlashcardRate={onFlashcardRate}
+                onFlashcardsSaveAll={onFlashcardsSaveAll}
                 onPomodoroComplete={onPomodoroComplete}
                 onAskFollowUp={(prompt) => onSendMessage(prompt)}
                 pluginBridge={pluginBridge}

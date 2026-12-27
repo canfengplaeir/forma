@@ -11,6 +11,7 @@ import {
   Keyboard,
   Library,
   Loader2,
+  Pencil,
   Plus,
   RotateCw,
   Search,
@@ -41,6 +42,10 @@ interface StudyViewProps {
   studyActivity?: Record<string, StudyActivityDay>;
   onRateCard: (cardId: string, rating: FsrsRating) => void;
   onCreateFlashcard: (deck: string, front: string, back: string, hint?: string) => void;
+  onUpdateFlashcard?: (
+    cardId: string,
+    patch: { deck?: string; front?: string; back?: string; hint?: string },
+  ) => void;
   onDeleteFlashcard?: (cardId: string) => void;
   onImportAnki?: (rawText: string, defaultDeck?: string) => void;
   onToggleErrorMastered: (id: string) => void;
@@ -83,6 +88,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
   studyActivity,
   onRateCard,
   onCreateFlashcard,
+  onUpdateFlashcard,
   onDeleteFlashcard,
   onImportAnki,
   onToggleErrorMastered,
@@ -95,6 +101,11 @@ export const StudyView: React.FC<StudyViewProps> = ({
   const [showCardForm, setShowCardForm] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState('');
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [editDeck, setEditDeck] = useState('');
+  const [editFront, setEditFront] = useState('');
+  const [editBack, setEditBack] = useState('');
+  const [editHint, setEditHint] = useState('');
   const [newDeck, setNewDeck] = useState('默认卡组');
   const [newFront, setNewFront] = useState('');
   const [newBack, setNewBack] = useState('');
@@ -745,35 +756,120 @@ export const StudyView: React.FC<StudyViewProps> = ({
                         {libraryCards.length} 张
                       </span>
                     </div>
-                    <div className="max-h-64 overflow-y-auto space-y-1.5">
-                      {libraryCards.slice(0, 60).map((card) => (
-                        <div
-                          key={card.id}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-black/[0.05] dark:border-white/[0.06] bg-[#FAFAF8]/70 dark:bg-white/[0.02] px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate font-medium text-zinc-800 dark:text-zinc-100">
-                              {card.front}
-                            </div>
-                            <div className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                              {card.back}
-                            </div>
-                          </div>
-                          <span className="shrink-0 rounded-full bg-black/[0.045] dark:bg-white/[0.07] px-2 py-0.5 text-[10px] text-zinc-500">
-                            {card.deck}
-                          </span>
-                          {onDeleteFlashcard && (
-                            <button
-                              type="button"
-                              onClick={() => onDeleteFlashcard(card.id)}
-                              className="shrink-0 rounded-lg p-1 text-zinc-400 hover:text-rose-500 cursor-pointer"
-                              title="删除闪卡"
+                    <div className="max-h-72 overflow-y-auto space-y-1.5">
+                      {libraryCards.slice(0, 60).map((card) => {
+                        const isEditing = editingCardId === card.id;
+                        if (isEditing && onUpdateFlashcard) {
+                          return (
+                            <form
+                              key={card.id}
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                onUpdateFlashcard(card.id, {
+                                  deck: editDeck,
+                                  front: editFront,
+                                  back: editBack,
+                                  hint: editHint,
+                                });
+                                setEditingCardId(null);
+                              }}
+                              className="rounded-xl border border-blue-500/40 bg-white dark:bg-[#14161D] p-3 space-y-2 text-xs"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      ))}
+                              <div className="grid grid-cols-2 gap-2">
+                                <input
+                                  type="text"
+                                  value={editDeck}
+                                  onChange={(e) => setEditDeck(e.target.value)}
+                                  placeholder="卡组"
+                                  className="rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.04] px-2.5 py-1 focus:outline-none"
+                                />
+                                <input
+                                  type="text"
+                                  value={editHint}
+                                  onChange={(e) => setEditHint(e.target.value)}
+                                  placeholder="提示（可选）"
+                                  className="rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.04] px-2.5 py-1 focus:outline-none"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                required
+                                value={editFront}
+                                onChange={(e) => setEditFront(e.target.value)}
+                                placeholder="正面问题"
+                                className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.04] px-2.5 py-1 focus:outline-none"
+                              />
+                              <textarea
+                                rows={2}
+                                required
+                                value={editBack}
+                                onChange={(e) => setEditBack(e.target.value)}
+                                placeholder="背面答案"
+                                className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-[#FAFAF8] dark:bg-white/[0.04] px-2.5 py-1 focus:outline-none"
+                              />
+                              <div className="flex justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCardId(null)}
+                                  className="rounded-lg px-2.5 py-1 text-zinc-500 hover:bg-black/[0.05] cursor-pointer"
+                                >
+                                  取消
+                                </button>
+                                <button
+                                  type="submit"
+                                  className="rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1 font-semibold text-white dark:text-zinc-900 cursor-pointer"
+                                >
+                                  保存修改
+                                </button>
+                              </div>
+                            </form>
+                          );
+                        }
+                        return (
+                          <div
+                            key={card.id}
+                            className="flex items-center justify-between gap-2.5 rounded-xl border border-black/[0.05] dark:border-white/[0.06] bg-[#FAFAF8]/70 dark:bg-white/[0.02] px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate font-medium text-zinc-800 dark:text-zinc-100">
+                                {card.front}
+                              </div>
+                              <div className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                                {card.back}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-black/[0.045] dark:bg-white/[0.07] px-2 py-0.5 text-[10px] text-zinc-500">
+                              {card.deck}
+                            </span>
+                            {onUpdateFlashcard && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCardId(card.id);
+                                  setEditDeck(card.deck);
+                                  setEditFront(card.front);
+                                  setEditBack(card.back);
+                                  setEditHint(card.hint ?? '');
+                                }}
+                                className="shrink-0 rounded-lg p-1 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+                                title="编辑闪卡"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {onDeleteFlashcard && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteFlashcard(card.id)}
+                                className="shrink-0 rounded-lg p-1 text-zinc-400 hover:text-rose-500 cursor-pointer"
+                                title="删除闪卡"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </motion.div>
                 )}

@@ -482,6 +482,8 @@ export interface ObsidianSyncConfig {
 
 export type PersonaId = 'general' | 'feynman' | 'coder' | 'planner' | 'exam';
 
+export type ChatUiMode = 'auto' | 'plain';
+
 export interface AppSettings {
   theme: 'system' | 'light' | 'dark';
   /** Studio color palette preset id (built-in or contributed by an enabled Theme Plugin) */
@@ -489,6 +491,10 @@ export interface AppSettings {
   language: 'zh-CN' | 'en';
   connectionMode: ConnectionMode;
   activePersona: PersonaId;
+  /** 'auto' = general chat with on-demand Intelligent UI; 'plain' = pure text/code chat (zero widget schemas) */
+  chatUiMode?: ChatUiMode;
+  /** Optional user-defined global instructions (like ChatGPT Custom Instructions), appended to dynamic tail */
+  customInstructions?: string;
   provider: ProviderConfig;
   serverSync: ServerSyncConfig;
   gitSync: GitSyncConfig;
