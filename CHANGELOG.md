@@ -4,6 +4,10 @@ All notable releases of **Forma** (Open-Source Intelligent UI Personal Assistant
 
 ---
 
+## [1.4.1] — Fix Immediate Startup Crash on Windows & Android
+- **Fixed Cross-Platform Startup Crash (`exit code 101`)**: Removed the invalid `"plugins.notification"` map from `apps/desktop/src-tauri/tauri.conf.json` (`tauri-plugin-notification` 2.8.1 expects unit `()` plugin config and panicked during `PluginInitialization("notification")` at app launch on both Windows and Android). Android monochrome notification icon (`ic_stat_forma`) and accent color (`#2563EB`) continue to be applied cleanly per notification via `tauriBridge.ts`.
+- **Regression Guard**: Added a Rust unit test asserting `tauri.conf.json` never sets a map under `plugins.notification`, and verified the built Windows Tauri binary launches cleanly without panicking and self-heals legacy poisoned WebView2 Service Worker caches.
+
 ## [1.4.0] — Windows White-Screen Self-Heal, Unified Brand Icons & Flagship Mobile UI Redesign
 - **Fixed Windows (and Android) Upgrade White-Screen Bug (3-Layer Self-Healing Fix)**:
   - Root-caused to Tauri v2's `http://tauri.localhost/` secure context registering the PWA `sw.js` Service Worker, which froze old `index.html` and permanently cached Tauri SPA-fallback HTML under `.js`/`.css` MIME types on upgrade.

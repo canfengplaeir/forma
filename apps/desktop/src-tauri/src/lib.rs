@@ -643,3 +643,19 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Forma Tauri application");
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tauri_conf_has_no_invalid_notification_plugin_map() {
+        let raw = include_str!("../tauri.conf.json");
+        let parsed: serde_json::Value =
+            serde_json::from_str(raw).expect("tauri.conf.json must be valid JSON");
+        if let Some(notif_cfg) = parsed.pointer("/plugins/notification") {
+            assert!(
+                notif_cfg.is_null(),
+                "tauri-plugin-notification expects unit config (), not a JSON map — pass Android icon/iconColor per notification instead"
+            );
+        }
+    }
+}

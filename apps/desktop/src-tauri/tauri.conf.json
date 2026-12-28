@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Forma",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "identifier": "dev.forma.app",
   "build": {
     "beforeDevCommand": "npm run dev:web --prefix ../..",
@@ -25,12 +25,6 @@
     ],
     "security": {
       "csp": null
-    }
-  },
-  "plugins": {
-    "notification": {
-      "icon": "ic_stat_forma",
-      "iconColor": "#2563EB"
     }
   },
   "bundle": {
